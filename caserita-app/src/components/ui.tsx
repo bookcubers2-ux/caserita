@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
 import { Link, type LinkProps } from 'react-router-dom'
-import { ArrowLeft, Gift, Leaf, Star } from 'lucide-react'
+import { ArrowLeft, Leaf, Star } from 'lucide-react'
 import { descuento } from '../data/precios'
 import { useVolver } from '../lib/navegar'
 import { confianza } from '../lib/producto'
@@ -142,18 +142,6 @@ export function Descuento({ bolsa, className = '' }: { bolsa: { precioViejo: num
   const pct = descuento(bolsa)
   if (pct <= 0) return null
   return <span className={`rounded-full bg-naranja px-2.5 py-1 text-xs font-extrabold text-ink ${className}`}>-{pct}%</span>
-}
-
-/**
- * Marca la modalidad sorpresa. Va en gris y con borde, nunca en el verde de
- * marca: es la excepción del catálogo, no lo que hay que mirar primero.
- */
-export function EtiquetaSorpresa() {
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-      <Gift className="size-3.5" aria-hidden /> Sorpresa
-    </span>
-  )
 }
 
 /** Algo que conviene leer antes de seguir. */

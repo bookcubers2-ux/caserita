@@ -108,7 +108,6 @@ interface BolsaDeMuestra {
   imagen: string
   kgComida: number
   kgCO2: number
-  sorpresa?: boolean
 }
 
 export const BOLSAS: BolsaDeMuestra[] = [
@@ -235,19 +234,17 @@ export const BOLSAS: BolsaDeMuestra[] = [
   {
     id: 'b9',
     vendedorId: 'v9',
-    titulo: 'Bolsa sorpresa del buffet',
-    descripcion: 'Lo que quedó del buffet de hoy.',
+    titulo: 'Almuerzo del buffet: 2 porciones',
+    descripcion: 'Arroz, carne guisada y ensalada del buffet de hoy. Dos porciones.',
     categoria: 'Almuerzo',
     precioViejo: 60,
     precioNuevo: 25,
     abreEnMin: 0,
     duraMin: 180,
     disponibles: 4,
-    // La foto muestra la cocina, nunca el contenido: es la única sorpresa.
-    imagen: '/img/puesto.jpg',
+    imagen: '/img/almuerzo.jpg',
     kgComida: 1.3,
     kgCO2: 3.2,
-    sorpresa: true,
   },
   {
     id: 'b10',
@@ -330,11 +327,6 @@ export const PLANTILLA_POR_CATEGORIA: Record<
   },
 }
 
-/**
- * Lo que reemplaza a la descripción cuando la bolsa es sorpresa. El negocio, la categoría,
- * el precio y el horario se siguen viendo: lo único que se reserva es el contenido.
- */
-export const TEXTO_SORPRESA = 'Es una sorpresa: sabes de qué negocio viene y qué tipo de comida es. Lo que va adentro lo ves al recoger.'
 
 /** Fotos para publicar cuando el negocio no tiene una propia a mano. */
 export const FOTOS_DISPONIBLES: { src: string; etiqueta: string }[] = [

@@ -5,7 +5,7 @@ import { bs, plural } from '../../lib/texto'
 import { useTitulo } from '../../lib/useTitulo'
 import Confirmar from '../../components/Confirmar'
 import Foto from '../../components/Foto'
-import { EtiquetaSorpresa, LinkButton, Vacio } from '../../components/ui'
+import { LinkButton, Vacio } from '../../components/ui'
 
 const ESTADO: Record<Publicacion['estado'], string> = {
   activa: 'A la venta',
@@ -103,7 +103,6 @@ export default function MiDia() {
                 {ESTADO[p.estado]}
               </span>
             </div>
-            {p.sorpresa && <EtiquetaSorpresa />}
             <div className="flex items-center gap-3">
               <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-border">
                 <div className="h-full rounded-full bg-brand" style={{ width: `${Math.round((p.vendidas / p.cantidad) * 100)}%` }} />

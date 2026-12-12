@@ -6,7 +6,7 @@ import { agotado, apuro, textoQuedan, textoRecojo } from '../lib/producto'
 import { useLugar } from '../lugar'
 import Corazon from './Corazon'
 import Foto from './Foto'
-import { Confianza, Descuento, Enlace, EtiquetaSorpresa, PrecioAntes } from './ui'
+import { Confianza, Descuento, Enlace, PrecioAntes } from './ui'
 
 /**
  * Un producto en el inicio. Primero qué es y cuánto cuesta; después de quién y a qué distancia.
@@ -58,7 +58,6 @@ export default function TarjetaProducto({
         <div className="flex flex-1 flex-col gap-1.5 p-4">
           <div className="flex items-start gap-2">
             <h3 className="line-clamp-2 min-w-0 flex-1 text-base font-bold leading-snug text-ink">{bolsa.titulo}</h3>
-            {bolsa.sorpresa && <EtiquetaSorpresa />}
           </div>
           <p className="truncate text-sm text-muted-foreground">
             {bolsa.vendedor.nombre}

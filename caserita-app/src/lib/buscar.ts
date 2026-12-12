@@ -15,7 +15,7 @@ export function coincide(b: BolsaConVendedor, busqueda: string): boolean {
   if (buscadas.length === 0) return true
   const suyas = palabrasDe(
     [
-      b.titulo, b.sorpresa ? 'sorpresa' : b.descripcion, b.vendedor.nombre, b.vendedor.tipo, b.vendedor.direccion,
+      b.titulo, b.descripcion, b.vendedor.nombre, b.vendedor.tipo, b.vendedor.direccion,
       b.categoria, CATEGORIA[b.categoria].palabras,
     ].join(' '),
   )

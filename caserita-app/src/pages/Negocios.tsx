@@ -81,7 +81,7 @@ export default function Negocios() {
             </li>
           ))}
         </ul>
-        <p className="text-sm text-muted-foreground">Tú decides qué publicas, a qué precio y cuántos. Puedes publicarlo con nombre y foto o como bolsa sorpresa.</p>
+        <p className="text-sm text-muted-foreground">Tú decides qué publicas, a qué precio y cuántos. Lo publicas con su nombre y su foto: el vecino ve qué compra.</p>
       </section>
 
       <section className="space-y-3">

@@ -61,7 +61,7 @@ interface Estado {
 const PIN_DEMO = new Map(VENDEDORES.map((v, i) => [String(100001 + i), v.id]))
 
 // La versión sube cuando cambia el catálogo de muestra o la forma del estado.
-const CLAVE = 'estado:v7'
+const CLAVE = 'estado:v8'
 
 /** Opiniones y entregas de ejemplo: en la app de verdad cada negocio empieza en cero. */
 const DE_MUESTRA: Record<string, { entregados: number; opiniones: [string, number, string][] }> = {
@@ -377,7 +377,6 @@ const armarPublicacion = (b: BolsaInterna): Publicacion => ({
   titulo: b.titulo,
   descripcion: b.descripcion,
   imagen: b.imagen,
-  sorpresa: b.sorpresa,
   estado: b.quitada ? 'quitada' : b.cierraEn <= Date.now() ? 'cerrada' : b.disponibles > 0 ? 'activa' : 'agotada',
 })
 
@@ -408,7 +407,7 @@ export async function quitarPublicacion(id: string): Promise<void> {
 export async function crearPublicacion(datos: NuevaPublicacion): Promise<Publicacion> {
   const vid = vendedorActual()
   await espera(400)
-  const { categoria, cantidad, precio, precioNormal = precio, horario, titulo, descripcion, imagen, sorpresa } = datos
+  const { categoria, cantidad, precio, precioNormal = precio, horario, titulo, descripcion, imagen } = datos
   const plantilla = PLANTILLA_POR_CATEGORIA[categoria as Categoria]
   if (!plantilla) throw new ErrorApi('Categoría desconocida', 400)
   if (!Number.isFinite(cantidad) || cantidad < 1) throw new ErrorApi('Cantidad inválida', 400)
@@ -421,7 +420,7 @@ export async function crearPublicacion(datos: NuevaPublicacion): Promise<Publica
     id: `b-${marca}`,
     vendedorId: vid,
     titulo: titulo?.trim() || plantilla.titulo,
-    descripcion: sorpresa ? '' : descripcion?.trim() || plantilla.descripcion,
+    descripcion: descripcion?.trim() || plantilla.descripcion,
     categoria,
     precioViejo: precioNormal,
     precioNuevo: precio,
@@ -431,7 +430,6 @@ export async function crearPublicacion(datos: NuevaPublicacion): Promise<Publica
     imagen: imagen || plantilla.imagen,
     kgComida: plantilla.kgComida,
     kgCO2: plantilla.kgCO2,
-    sorpresa,
     creadaEn: marca,
   }
   estado.bolsas.unshift(b)

@@ -4,7 +4,7 @@ import { useTitulo } from '../lib/useTitulo'
 import { Cabecera, LinkButton } from '../components/ui'
 
 const PASOS = [
-  { Icono: Search, titulo: 'Elige', texto: 'Ves qué es, cuánto cuesta, de qué negocio y hasta qué hora se recoge. Nada de sorpresas, salvo que elijas una bolsa sorpresa.' },
+  { Icono: Search, titulo: 'Elige', texto: 'Ves qué es, cuánto cuesta, de qué negocio y hasta qué hora se recoge. Sabes lo que compras antes de reservar.' },
   { Icono: Smartphone, titulo: 'Reserva', texto: `Sin crear cuenta: pones tu nombre y listo. Puedes llevar hasta ${MAX_POR_PEDIDO} de lo mismo.` },
   { Icono: HandCoins, titulo: 'Paga', texto: 'En efectivo cuando recoges o, donde esté disponible, con QR desde tu banco.' },
   { Icono: ShoppingBag, titulo: 'Recoge', texto: 'Vas al negocio dentro del horario, dices tu código y te llevas tu comida.' },

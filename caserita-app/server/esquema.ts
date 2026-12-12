@@ -40,6 +40,7 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
       imagen        TEXT NOT NULL,
       kg_comida     REAL NOT NULL,
       kg_co2        REAL NOT NULL,
+      -- Ya no se usa: Caserita no vende bolsas sorpresa. Queda la columna para no tocar la base.
       sorpresa      BOOLEAN NOT NULL DEFAULT FALSE,
       creada_en     BIGINT NOT NULL
     )`)
@@ -170,12 +171,12 @@ async function sembrar(run: Consulta): Promise<void> {
     const recojo = recojoDeMuestra(b, ahora)
     await run(
       `INSERT INTO bolsas (id, vendedor_id, titulo, descripcion, categoria, precio_viejo, precio_nuevo,
-                           recojo_inicio, recojo_fin, cantidad, disponibles, imagen, kg_comida, kg_co2, sorpresa, creada_en, cierra_en)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+                           recojo_inicio, recojo_fin, cantidad, disponibles, imagen, kg_comida, kg_co2, creada_en, cierra_en)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
       [
         b.id, b.vendedorId, b.titulo, b.descripcion, b.categoria, b.precioViejo, b.precioNuevo,
         recojo.recojoInicio, recojo.recojoFin, b.disponibles, b.disponibles, b.imagen, b.kgComida, b.kgCO2,
-        Boolean(b.sorpresa), ahora, recojo.cierraEn,
+        ahora, recojo.cierraEn,
       ],
     )
   }

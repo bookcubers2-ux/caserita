@@ -144,7 +144,6 @@ interface FilaBolsa extends FilaConfianza {
   imagen: string
   kg_comida: number
   kg_co2: number
-  sorpresa: boolean
   creada_en: number | string
   cierra_en: number | string
   quitada: boolean
@@ -183,7 +182,6 @@ function armarBolsa(f: FilaBolsa) {
     imagen: f.imagen,
     kgComida: f.kg_comida,
     kgCO2: f.kg_co2,
-    sorpresa: Boolean(f.sorpresa),
     vendedor: {
       id: f.vendedor_id,
       nombre: f.v_nombre,
@@ -677,7 +675,6 @@ function armarPublicacion(b: FilaPublicacion) {
     titulo: b.titulo,
     descripcion: b.descripcion,
     imagen: b.imagen,
-    sorpresa: Boolean(b.sorpresa),
     estado: b.quitada ? 'quitada' : Number(b.cierra_en) <= Date.now() ? 'cerrada' : b.disponibles > 0 ? 'activa' : 'agotada',
   }
 }
@@ -762,17 +759,16 @@ async function crearPublicacion(p: Peticion): Promise<Respuesta> {
   const ahora = Date.now()
   const recojo = leerHorario(String(d.horario ?? ''), ahora)
   if (!recojo) throw new ErrorHttp(400, ERROR_HORARIO)
-  const sorpresa = Boolean(d.sorpresa)
   const titulo = (typeof d.titulo === 'string' && d.titulo.trim()) || plantilla.titulo
-  const descripcion = sorpresa ? '' : (typeof d.descripcion === 'string' && d.descripcion.trim()) || plantilla.descripcion
+  const descripcion = (typeof d.descripcion === 'string' && d.descripcion.trim()) || plantilla.descripcion
   const imagen = await fotoDePublicacion(d.imagen, vendedorId, plantilla.imagen)
   const id = `b-${ahora.toString(36)}${Math.random().toString(36).slice(2, 5)}`
   await q(
     `INSERT INTO bolsas (id, vendedor_id, titulo, descripcion, categoria, precio_viejo, precio_nuevo, recojo_inicio, recojo_fin, cierra_en,
-                         cantidad, disponibles, imagen, kg_comida, kg_co2, sorpresa, creada_en)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15,$16)`,
+                         cantidad, disponibles, imagen, kg_comida, kg_co2, creada_en)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15)`,
     [id, vendedorId, titulo.slice(0, 80), descripcion.slice(0, 240), categoria, precioNormal, precio,
-      recojo.recojoInicio, recojo.recojoFin, recojo.cierraEn, Math.round(cantidad), imagen, plantilla.kgComida, plantilla.kgCO2, sorpresa, ahora],
+      recojo.recojoInicio, recojo.recojoFin, recojo.cierraEn, Math.round(cantidad), imagen, plantilla.kgComida, plantilla.kgCO2, ahora],
   )
   const pubs = await publicacionesDeHoy(vendedorId)
   return ok(pubs.find((x) => x.id === id), 201)

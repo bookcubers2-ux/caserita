@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Camera, MessageCircle } from 'lucide-react'
 import type { Categoria, Publicacion } from '../../types'
 import { WHATSAPP_CASERITA } from '../../data/contacto'
-import { CATEGORIA, CATEGORIAS, esFotoDeReferencia, FOTOS_DISPONIBLES, PLANTILLA_POR_CATEGORIA, TEXTO_SORPRESA } from '../../data/seed'
+import { CATEGORIA, CATEGORIAS, esFotoDeReferencia, FOTOS_DISPONIBLES, PLANTILLA_POR_CATEGORIA } from '../../data/seed'
 import { COMISION_PCT, ERROR_PRECIO, ERROR_PRECIO_NORMAL, PRECIO_MAX, PRECIO_MIN, precioNormalValido, precioValido } from '../../data/precios'
 import { ErrorApi, getPublicacionesDeAntes } from '../../services/api'
 import { useStore } from '../../store'
@@ -13,7 +13,7 @@ import { useIr } from '../../lib/navegar'
 import { bs } from '../../lib/texto'
 import { useTitulo } from '../../lib/useTitulo'
 import Foto from '../../components/Foto'
-import { Button, Chip, EnlaceExterno, EtiquetaSorpresa, PrecioAntes } from '../../components/ui'
+import { Button, Chip, EnlaceExterno, PrecioAntes } from '../../components/ui'
 
 /** El servidor no acepta más que esto en una sola publicación. */
 const CANTIDAD_MAX = 200
@@ -34,7 +34,6 @@ export default function Publicar() {
   const [titulo, setTitulo] = useState('')
   const [descripcion, setDescripcion] = useState('')
   const [imagen, setImagen] = useState(PLANTILLA_POR_CATEGORIA['Pan del día'].imagen)
-  const [sorpresa, setSorpresa] = useState(false)
   const [cuantos, setCuantos] = useState('5')
   const [hoy, setHoy] = useState('12')
   /** Lo que cuesta normalmente, como lo escribe. Vacío = no lo dijo. */
@@ -86,7 +85,6 @@ export default function Publicar() {
     setTitulo(p.titulo ?? '')
     setDescripcion(p.descripcion ?? '')
     setImagen(p.imagen ?? PLANTILLA_POR_CATEGORIA[p.categoria].imagen)
-    setSorpresa(Boolean(p.sorpresa))
     setCuantos(String(p.cantidad))
     setHoy(String(p.precio))
     setAntes(String(p.precioNormal ?? ''))
@@ -95,11 +93,11 @@ export default function Publicar() {
   }
 
   const publicar = async () => {
-    // La descripción solo deja de ser obligatoria si es una bolsa sorpresa.
+    // El vecino siempre ve qué compra: sin descripción no se publica.
     const falta = !tituloLimpio
       ? 'Ponle un nombre a lo que vas a publicar.'
-      : !sorpresa && !descripcionLimpia
-        ? 'Describe en una línea qué lleva, o publícalo como sorpresa.'
+      : !descripcionLimpia
+        ? 'Describe en una línea qué lleva.'
         : !(cantidad >= 1 && cantidad <= CANTIDAD_MAX)
           ? `Escribe cuántos te quedan, de 1 a ${CANTIDAD_MAX}.`
           : !precioValido(precio)
@@ -114,7 +112,7 @@ export default function Publicar() {
 
     setEnviando(true)
     try {
-      await publicarEnTienda({ categoria, cantidad, precio, precioNormal, horario, titulo: tituloLimpio, descripcion: descripcionLimpia, imagen, sorpresa })
+      await publicarEnTienda({ categoria, cantidad, precio, precioNormal, horario, titulo: tituloLimpio, descripcion: descripcionLimpia, imagen })
     } catch (e) {
       setError(e instanceof ErrorApi ? e.message : 'No se pudo publicar. Inténtalo de nuevo.')
       setEnviando(false)
@@ -165,7 +163,6 @@ export default function Publicar() {
             </div>
           </section>
 
-          {/* El camino normal: decir qué es. La sorpresa viene después. */}
           <section className="space-y-3">
             <h2 className="text-base font-bold text-ink">Cuéntale al vecino qué es</h2>
             <label className={CAJA}>
@@ -178,15 +175,12 @@ export default function Publicar() {
               />
             </label>
             <label className={CAJA}>
-              <span className="flex items-baseline justify-between gap-2">
-                <span className={ROTULO}>Qué lleva</span>
-                {sorpresa && <span className="text-xs font-semibold text-muted-foreground">Opcional</span>}
-              </span>
+              <span className={ROTULO}>Qué lleva</span>
               <textarea
                 value={descripcion}
                 onChange={(e) => setDescripcion(e.target.value.slice(0, 300))}
                 rows={2}
-                placeholder={sorpresa ? 'En una sorpresa el vecino no verá esto' : 'Ej. Horneado esta mañana, alcanza para dos'}
+                placeholder="Ej. Horneado esta mañana, alcanza para dos"
                 className="mt-1 w-full resize-none bg-transparent text-base text-ink placeholder:text-muted-foreground focus:outline-none"
               />
             </label>
@@ -266,15 +260,6 @@ export default function Publicar() {
             <p className="text-sm text-muted-foreground">A esa hora deja de venderse solo. Lo que sobre no pasa a mañana.</p>
           </section>
 
-          {/* Control secundario: apagado al empezar y sin el verde de marca. */}
-          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border bg-surface p-4">
-            <input type="checkbox" checked={sorpresa} onChange={(e) => setSorpresa(e.target.checked)} className="mt-0.5 size-6 shrink-0 accent-brand" />
-            <span className="min-w-0">
-              <span className="block text-base font-bold text-ink">Publicar como bolsa sorpresa</span>
-              <span className="mt-0.5 block text-sm text-muted-foreground">El vecino ve tu negocio, el tipo de comida y el precio, pero no lo que va adentro.</span>
-            </span>
-          </label>
-
           {error && (
             <p role="alert" className="rounded-2xl bg-ambar-soft p-4 text-sm font-bold text-ambar-ink">
               {error}
@@ -290,11 +275,8 @@ export default function Publicar() {
             <Foto src={imagen} alt="" className="aspect-[16/10] w-full object-cover" />
             <div className="space-y-1.5 p-4">
               <p className={ROTULO}>Así lo verán</p>
-              <div className="flex items-start gap-2">
-                <p className="min-w-0 flex-1 text-base font-bold text-ink">{tituloLimpio || CATEGORIA[categoria].nombre}</p>
-                {sorpresa && <EtiquetaSorpresa />}
-              </div>
-              <p className="line-clamp-2 text-sm text-muted-foreground">{sorpresa ? TEXTO_SORPRESA : descripcionLimpia || 'Sin descripción todavía'}</p>
+              <p className="text-base font-bold text-ink">{tituloLimpio || CATEGORIA[categoria].nombre}</p>
+              <p className="line-clamp-2 text-sm text-muted-foreground">{descripcionLimpia || 'Sin descripción todavía'}</p>
               <p className="text-sm text-muted-foreground">
                 {sesion?.vendedor.nombre} · recojo {inicio}–{fin}
               </p>

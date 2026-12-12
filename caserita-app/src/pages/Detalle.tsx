@@ -11,12 +11,12 @@ import { useAhora } from '../lib/useAhora'
 import { useBolsa } from '../lib/useBolsa'
 import { useTitulo } from '../lib/useTitulo'
 import { descuento } from '../data/precios'
-import { esFotoDeReferencia, TEXTO_SORPRESA } from '../data/seed'
+import { esFotoDeReferencia } from '../data/seed'
 import Corazon from '../components/Corazon'
 import Foto from '../components/Foto'
 import HojaReserva from '../components/HojaReserva'
 import Opiniones from '../components/Opiniones'
-import { BackButton, Button, Confianza, Descuento, Enlace, EtiquetaSorpresa, LinkButton, PrecioAntes, Skeleton, Vacio } from '../components/ui'
+import { BackButton, Button, Confianza, Descuento, Enlace, LinkButton, PrecioAntes, Skeleton, Vacio } from '../components/ui'
 
 function Renglon({ icono, titulo, children }: { icono: React.ReactNode; titulo: React.ReactNode; children?: React.ReactNode }) {
   return (
@@ -89,14 +89,13 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-extrabold leading-tight text-ink lg:text-3xl">{bolsa.titulo}</h1>
-              {bolsa.sorpresa && <EtiquetaSorpresa />}
             </div>
             <p className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className="text-4xl font-extrabold text-brand">Bs {bolsa.precioNuevo}</span>
               <PrecioAntes bolsa={bolsa} className="text-lg" />
               {descuento(bolsa) > 0 && <span className="text-sm font-bold text-brand-dark">Ahorras Bs {ahorro}</span>}
             </p>
-            <p className="mt-3 text-base text-ink">{bolsa.sorpresa ? TEXTO_SORPRESA : bolsa.descripcion}</p>
+            <p className="mt-3 text-base text-ink">{bolsa.descripcion}</p>
           </div>
 
           <div className="divide-y divide-border rounded-3xl border border-border bg-card px-4 shadow-suave">
@@ -187,8 +186,7 @@ export default function Detalle() {
 
   useTitulo(
     bolsa ? `${bolsa.titulo} · ${bolsa.vendedor.nombre} · Caserita` : 'Caserita',
-    // Con una sorpresa el contenido tampoco se filtra por la descripción de la página.
-    bolsa?.sorpresa ? TEXTO_SORPRESA : bolsa?.descripcion,
+    bolsa?.descripcion,
   )
   useSondeo(true, REFRESCO_MS)
 
