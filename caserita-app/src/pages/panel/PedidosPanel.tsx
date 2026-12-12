@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Banknote, Check, Loader, PackageCheck, Phone, QrCode, Star, X } from 'lucide-react'
-import type { ReservaConBolsa } from '../types'
-import { ErrorApi } from '../services/api'
-import { useSondeo, useStore } from '../store'
-import { horaCorta } from '../lib/horarios'
-import { useTitulo } from '../lib/useTitulo'
-import Confirmar from '../components/Confirmar'
-import EntrarPuesto from '../components/EntrarPuesto'
-import Foto from '../components/Foto'
-import { BackButton, Button, GhostButton, LinkButton } from '../components/ui'
+import type { ReservaConBolsa } from '../../types'
+import { ErrorApi } from '../../services/api'
+import { useStore } from '../../store'
+import { horaCorta } from '../../lib/horarios'
+import { queLleva } from '../../lib/producto'
+import { useTitulo } from '../../lib/useTitulo'
+import Confirmar from '../../components/Confirmar'
+import Foto from '../../components/Foto'
+import { Button, GhostButton, LinkButton, Skeleton, Vacio } from '../../components/ui'
 
 const PAGO: Record<string, { texto: string; clase: string }> = {
   pendiente: { texto: 'Cobra en efectivo', clase: 'bg-ambar-soft text-ambar-ink' },
@@ -66,7 +66,7 @@ function Pedido({
     setPreguntando(null)
   }
   return (
-    <div className={`rounded-2xl border bg-card p-4 shadow-card ${abierto ? 'border-brand/40' : 'border-border opacity-80'}`}>
+    <div className={`rounded-2xl border bg-card p-4 shadow-suave ${abierto ? 'border-brand/40' : 'border-border opacity-80'}`}>
       <div className="flex items-start gap-3">
         {r.bolsa && <Foto src={r.bolsa.imagen} alt="" className="size-14 shrink-0 rounded-xl object-cover" />}
         <div className="min-w-0 flex-1">
@@ -80,15 +80,15 @@ function Pedido({
               </span>
             )}
           </div>
-          <p className="truncate text-sm font-bold text-ink">{r.bolsa?.titulo}</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="truncate text-base font-bold text-ink">{queLleva(r.cantidad, r.bolsa?.titulo ?? '')}</p>
+          <p className="text-sm text-muted-foreground">
             {r.fecha} · Bs {r.total} · {r.metodoPago === 'qr' ? <QrCode className="inline size-3.5" aria-hidden /> : <Banknote className="inline size-3.5" aria-hidden />}{' '}
             {r.metodoPago === 'qr' ? 'QR' : 'efectivo'}
           </p>
-          <p className="mt-1 text-sm text-ink">
+          <p className="mt-1 text-base text-ink">
             <b>{r.cliente?.nombre || 'Vecino sin nombre'}</b>
             {tel && (
-              <a href={`tel:${tel}`} className="ml-2 inline-flex items-center gap-1 text-brand underline underline-offset-2">
+              <a href={`tel:${tel}`} className="ml-2 inline-flex min-h-11 items-center gap-1 text-brand-dark underline underline-offset-2">
                 <Phone className="size-3.5" aria-hidden /> {r.cliente?.telefono}
               </a>
             )}
@@ -181,30 +181,11 @@ function Pedido({
   )
 }
 
-export default function VendedorPedidos() {
-  const { sesion, pedidosVendedor, cargarPedidosVendedor, entregarPedido, rechazarPedido, mostrarToast } = useStore()
+export default function PedidosPanel() {
+  const { pedidosVendedor, panelListo, entregarPedido, rechazarPedido, mostrarToast } = useStore()
   const [aviso, setAviso] = useState<{ id: string; texto: string } | null>(null)
 
-  useTitulo('Pedidos de mi puesto · Caserita', 'Lo que los vecinos reservaron en tu puesto y qué falta entregar.')
-
-  const recargar = useCallback(() => cargarPedidosVendedor(), [cargarPedidosVendedor])
-  useEffect(() => {
-    recargar()
-  }, [recargar])
-  // Mientras el panel está abierto, cada 8 s llegan los pedidos nuevos.
-  useSondeo(Boolean(sesion), 8000, recargar)
-
-  if (!sesion) {
-    return (
-      <div className="animate-rise pagina space-y-5 px-4 pb-10 pt-5">
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-          <BackButton to="/" />
-          <h1 className="text-xl font-extrabold text-ink lg:text-3xl">Pedidos de mi puesto</h1>
-        </div>
-        <EntrarPuesto />
-      </div>
-    )
-  }
+  useTitulo('Pedidos · Caserita para negocios', 'Lo que los vecinos reservaron en tu negocio y qué falta entregar.')
 
   const con = (estado: ReservaConBolsa['estado']) => pedidosVendedor.filter((r) => r.estado === estado)
   const secciones = [
@@ -230,60 +211,47 @@ export default function VendedorPedidos() {
   }
 
   return (
-    <div className="animate-rise pagina space-y-5 px-4 pb-10 pt-5">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-        <BackButton to="/vendedor" />
-        <div className="min-w-0">
-          <h1 className="truncate text-xl font-extrabold text-ink lg:text-3xl">Pedidos de mi puesto</h1>
-          <p className="truncate text-sm text-muted-foreground">{sesion.vendedor.nombre}</p>
-        </div>
-      </div>
+    <div className="pagina space-y-5 pb-10 pt-5">
+      <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Pedidos</h1>
 
-      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-brand-soft p-4 text-center lg:max-w-md">
+      <div className="grid grid-cols-2 gap-2 rounded-3xl bg-brand-soft p-5 text-center lg:max-w-md">
         <div>
-          <p className="text-lg font-extrabold text-brand-dark">{con('activa').length}</p>
-          <p className="text-xs text-brand-dark">por entregar</p>
+          <p className="text-2xl font-extrabold text-brand-dark">{con('activa').length}</p>
+          <p className="text-sm text-brand-dark">por entregar</p>
         </div>
         <div>
-          <p className="text-lg font-extrabold text-brand-dark">
+          <p className="text-2xl font-extrabold text-brand-dark">
             Bs {con('entregada').filter((r) => r.fecha === 'Hoy').reduce((s, r) => s + r.total, 0)}
           </p>
-          <p className="text-xs text-brand-dark">entregado hoy</p>
+          <p className="text-sm text-brand-dark">entregado hoy</p>
         </div>
       </div>
 
-      {pedidosVendedor.length === 0 && (
-        <div className="rounded-2xl border border-border bg-card p-8 text-center shadow-card">
-          <p className="text-sm font-bold text-ink">Todavía no hay pedidos</p>
+      {!panelListo && <Skeleton className="h-40 rounded-3xl lg:max-w-xl" />}
+
+      {panelListo && pedidosVendedor.length === 0 && (
+        <Vacio titulo="Todavía no hay pedidos">
           <p className="mt-1 text-sm text-muted-foreground">
-            Cuando un vecino reserve algo tuyo, aparece aquí con su código. Esta pantalla se actualiza sola.
+            Cuando un vecino reserve algo tuyo, aparece aquí con su código y tu celular suena. Esta pantalla se actualiza sola.
           </p>
-        </div>
+          <div className="mt-5">
+            <LinkButton to="/vendedor" variant="brand">
+              Publicar lo que me sobró
+            </LinkButton>
+          </div>
+        </Vacio>
       )}
 
       {secciones.map(({ titulo, pedidos }) => (
         <section key={titulo} className="space-y-3">
-          <h2 className="text-base font-bold text-ink">{titulo}</h2>
-          <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
+          <h2 className="text-lg font-extrabold text-ink">{titulo}</h2>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {pedidos.map((r) => (
-              <Pedido
-                key={r.id}
-                r={r}
-                aviso={aviso?.id === r.id ? aviso.texto : undefined}
-                onEntregar={entregar}
-                onNoTengo={noTengo}
-              />
+              <Pedido key={r.id} r={r} aviso={aviso?.id === r.id ? aviso.texto : undefined} onEntregar={entregar} onNoTengo={noTengo} />
             ))}
           </div>
         </section>
       ))}
-
-      <div className="space-y-3 lg:max-w-xs">
-        <LinkButton to="/vendedor" variant="brand">
-          Publicar lo que me sobró
-        </LinkButton>
-        <LinkButton to="/vendedor/hoy">Lo publicado hoy y mi cuenta</LinkButton>
-      </div>
     </div>
   )
 }

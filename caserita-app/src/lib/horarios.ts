@@ -39,6 +39,9 @@ const duracionMin = (inicio: string, fin: string) => (aMinutos(fin) - aMinutos(i
 
 const abreEn = (r: Recojo) => r.cierraEn - duracionMin(r.recojoInicio, r.recojoFin) * MINUTO
 
+/** ¿Ya se puede ir a recoger? */
+export const yaAbrio = (r: Recojo, ahora = Date.now()) => abreEn(r) <= ahora
+
 /** La medianoche con la que empezó ese día en Bolivia. */
 export const inicioDelDia = (ms: number) => Math.floor((ms - DESFASE) / DIA) * DIA + DESFASE
 

@@ -85,11 +85,13 @@ Son las reglas que el vecino y la casera leen en `https://www.caserita.shop/regl
 - **Máximo tres pedidos sin pagar** por vecino, para que nadie aparte de más.
 - **El descuento no se inventa.** Solo sale si la casera escribe cuánto cuesta normalmente.
 
-## Las caseras
+## Los negocios (caseras, panaderías, restaurantes)
 
-En `https://www.caserita.shop/caseras` (pide la clave de administrador) se agregan, se corrigen sus datos, se ve su código de 6 números y se les manda por WhatsApp. Ahí también se cambia un código o se pone un puesto en pausa. El código no se escribe en ningún archivo: el repositorio es público.
+Desde diciembre de 2026 la app tiene dos partes que no se mezclan. Quien compra entra a `https://www.caserita.shop` y solo ve la tienda (Inicio, Mapa, Pedidos, Perfil). Quien vende tiene su propia entrada: `https://www.caserita.shop/negocios` explica cómo funciona y `https://www.caserita.shop/vendedor` es su panel (Pedidos, Publicar, Mi día), con barra oscura y su propio menú. En la tienda solo hay una línea discreta, en Perfil, que lleva a la parte de negocios. `https://www.caserita.shop/demo` abre una demostración con datos de ejemplo que no toca nada real.
 
-La casera entra en `https://www.caserita.shop/vendedor`, escribe su código y queda conectada en ese celular. Quien prueba códigos al azar queda bloqueado 15 minutos al décimo intento.
+En `https://www.caserita.shop/caseras` (pide la clave de administrador) se agregan los negocios, se corrigen sus datos, se ve su código de 6 números y se les manda por WhatsApp. Ahí también se cambia un código o se pone un negocio en pausa. El código no se escribe en ningún archivo: el repositorio es público.
+
+El negocio entra en `https://www.caserita.shop/vendedor`, escribe su código y queda conectado en ese celular: desde entonces la app le abre directo en su panel. Quien prueba códigos al azar queda bloqueado 15 minutos al décimo intento.
 
 Cuando entra un pedido, el mensaje de Telegram trae el botón **Avisar a la casera**: abre su WhatsApp con el texto ya escrito. Hace falta que su celular esté en `/caseras`.
 

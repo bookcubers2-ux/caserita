@@ -1,7 +1,6 @@
 import { randomInt } from 'node:crypto'
 import type { Fila } from './db.js'
-import { BOLSAS, VENDEDORES } from '../src/data/seed.js'
-import { proximaVez } from '../src/lib/horarios.js'
+import { BOLSAS, recojoDeMuestra, VENDEDORES } from '../src/data/seed.js'
 
 type Consulta = (sql: string, params?: unknown[]) => Promise<Fila[]>
 
@@ -134,6 +133,17 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
       devuelta_en BIGINT
     )`)
   await run(`CREATE INDEX IF NOT EXISTS idx_devoluciones_reserva ON devoluciones(reserva_id)`)
+  // Cuántas unidades del mismo producto lleva un pedido. "total" ya es lo que paga por todas.
+  await run(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cantidad INTEGER NOT NULL DEFAULT 1`)
+  // Las fotos que saca cada negocio, achicadas en su celular. Van en base64: son pocas y así todo vive en la misma base.
+  await run(`
+    CREATE TABLE IF NOT EXISTS fotos (
+      id          TEXT PRIMARY KEY,
+      vendedor_id TEXT NOT NULL REFERENCES vendedores(id),
+      tipo        TEXT NOT NULL,
+      datos       TEXT NOT NULL,
+      creada_en   BIGINT NOT NULL
+    )`)
   // Códigos equivocados de los últimos minutos, para frenar a quien los prueba uno por uno.
   await run(`CREATE TABLE IF NOT EXISTS intentos (quien TEXT NOT NULL, creado_en BIGINT NOT NULL)`)
 
@@ -157,14 +167,15 @@ async function sembrar(run: Consulta): Promise<void> {
     )
   }
   for (const b of BOLSAS) {
+    const recojo = recojoDeMuestra(b, ahora)
     await run(
       `INSERT INTO bolsas (id, vendedor_id, titulo, descripcion, categoria, precio_viejo, precio_nuevo,
                            recojo_inicio, recojo_fin, cantidad, disponibles, imagen, kg_comida, kg_co2, sorpresa, creada_en, cierra_en)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
       [
         b.id, b.vendedorId, b.titulo, b.descripcion, b.categoria, b.precioViejo, b.precioNuevo,
-        b.recojoInicio, b.recojoFin, b.disponibles, b.disponibles, b.imagen, b.kgComida, b.kgCO2,
-        Boolean(b.sorpresa), ahora, proximaVez(b.recojoFin, ahora),
+        recojo.recojoInicio, recojo.recojoFin, b.disponibles, b.disponibles, b.imagen, b.kgComida, b.kgCO2,
+        Boolean(b.sorpresa), ahora, recojo.cierraEn,
       ],
     )
   }

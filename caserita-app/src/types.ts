@@ -10,6 +10,8 @@ export interface Vendedor {
   /** Promedio de las calificaciones. 0 = todavía nadie calificó. */
   rating: number
   opiniones?: number
+  /** Pedidos que ya entregó en Caserita. Es lo que da confianza cuando todavía no hay estrellas. */
+  entregados?: number
   /** Coordenadas reales (aproximadas) dentro de Santa Cruz de la Sierra. */
   lat: number
   lng: number
@@ -26,7 +28,6 @@ export interface Bolsa {
   precioNuevo: number
   recojoInicio: string
   recojoFin: string
-  distanciaKm: number
   disponibles: number
   imagen: string
   kgComida: number
@@ -86,6 +87,9 @@ export interface Reserva {
   canceladaPor?: 'vecino' | 'casera' | 'caserita'
   fecha: string
   creadaEn?: number
+  /** Cuántas unidades del mismo producto. */
+  cantidad: number
+  /** Lo que paga por todas. */
   total: number
   metodoPago: MetodoPago
   estadoPago: EstadoPago
@@ -125,6 +129,7 @@ export interface Publicacion {
   /** Lo que el vendedor escribió del producto. Si falta, se usa la plantilla. */
   titulo?: string
   descripcion?: string
+  /** Una de las fotos de la app o la que sacó el negocio. Al publicar, una nueva viaja como data URL. */
   imagen?: string
   /** true = bolsa sorpresa: el contenido no se revela hasta el retiro. */
   sorpresa?: boolean
@@ -148,17 +153,15 @@ export interface SesionVendedor {
   vendedor: { id: string; nombre: string; tipo: string; direccion: string }
 }
 
-export type Rol = 'comprador' | 'vendedor'
-
-/** Lo que falta saldar con una casera. */
+/** Lo que falta saldar con un negocio. */
 interface Saldo {
   ventasQr: number
   ventasEfectivo: number
-  /** Positivo = Caserita le debe. Negativo = la casera debe su comisión de lo cobrado en efectivo. */
+  /** Positivo = Caserita le debe. Negativo = el negocio debe su comisión de lo cobrado en efectivo. */
   netoCentavos: number
 }
 
-/** Lo que la casera ve en su panel. */
+/** Lo que el negocio ve en su panel. */
 export interface MiCuenta extends Saldo {
   comisionPct: number
   ultimoPago?: { netoCentavos: number; fecha: string }
@@ -206,10 +209,10 @@ export interface DatosCasera {
   lng: number
 }
 
-/** Una casera como la administra el equipo. */
+/** Un negocio como lo administra el equipo. */
 export interface Casera extends DatosCasera {
   id: string
-  /** Los 6 números con los que entra a su puesto. */
+  /** Los 6 números con los que entra a su panel. */
   codigo: string
   /** false = en pausa: no entra a su panel y su comida no se muestra. */
   activo: boolean

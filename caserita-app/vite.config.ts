@@ -7,12 +7,12 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['apple-touch-icon.png', 'caserita.svg', 'img/*.jpg'],
+      includeAssets: ['apple-touch-icon.png', 'caserita.svg'],
       manifest: {
-        name: 'Caserita · Comida rescatada en Santa Cruz',
+        name: 'Caserita · Comida del día con descuento en Santa Cruz',
         short_name: 'Caserita',
         description:
-          'Rescata comida en buen estado a mitad de precio en Santa Cruz de la Sierra. Ves qué compras antes de reservar.',
+          'Comida del día que sobró en buen estado, con descuento y cerca de ti en Santa Cruz de la Sierra. Ves qué es, reservas y recoges.',
         lang: 'es-BO',
         start_url: '/',
         scope: '/',
@@ -34,11 +34,14 @@ export default defineConfig({
         shortcuts: [
           { name: 'Ver el mapa', url: '/mapa' },
           { name: 'Mis pedidos', url: '/pedidos' },
-          { name: 'Publicar excedente', url: '/vendedor' },
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,jpg,woff2}'],
+        // Las fotos no se bajan todas al instalar: cada una se guarda la primera vez que se ve.
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globIgnores: ['actualizar.js'],
+        cleanupOutdatedCaches: true,
+        importScripts: ['/actualizar.js'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
@@ -63,19 +66,23 @@ export default defineConfig({
             },
           },
           {
-            // La API se consulta primero por red; si no hay, responde la copia.
-            // Las cuentas del equipo y los QR de cada pedido nunca se guardan: uno viejo haría pagar dos veces.
-            urlPattern: ({ url }) =>
-              url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/admin/') && !url.pathname.endsWith('/cobro'),
-            handler: 'NetworkFirst',
+            // Fotos de archivo de la app: sale la guardada y se renueva por detrás.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/img/'),
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'fotos-app', expiration: { maxEntries: 40 } },
+          },
+          {
+            // Fotos que subió un negocio: cada una tiene su propio número y nunca cambia.
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/fotos/'),
+            handler: 'CacheFirst',
             options: {
-              // Cambiar el número si cambia la forma de las respuestas: así no se lee una copia vieja.
-              cacheName: 'api-2',
-              networkTimeoutSeconds: 4,
-              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 },
-              cacheableResponse: { statuses: [0, 200] },
+              cacheName: 'fotos-negocios',
+              expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [200] },
             },
           },
+          // El resto de la API no se guarda aquí: la app tiene su propia copia de lo último que
+          // vio y dice de qué hora es. Una respuesta vieja servida como nueva sería mentir.
         ],
       },
       devOptions: { enabled: false },

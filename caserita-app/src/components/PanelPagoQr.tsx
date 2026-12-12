@@ -117,7 +117,7 @@ export default function PanelPagoQr({
   return (
     <div className="space-y-4">
       {porPagar && aviso && <Nota>{aviso}</Nota>}
-      <div className="rounded-3xl border border-border bg-card p-5 shadow-card">
+      <div className="rounded-3xl border border-border bg-card p-5 shadow-suave">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-widest text-brand">Paga con QR</p>
@@ -193,7 +193,7 @@ export default function PanelPagoQr({
       )}
 
       {qr && porPagar && (
-        <div className="rounded-3xl border border-border bg-card p-5 shadow-card">
+        <div className="rounded-3xl border border-border bg-card p-5 shadow-suave">
           <div className="flex items-center gap-3">
             <span className="grid size-9 place-items-center rounded-xl bg-brand-soft text-brand-dark">
               <Upload className="size-4" aria-hidden />
@@ -226,7 +226,7 @@ export default function PanelPagoQr({
                 type="button"
                 onClick={quitar}
                 aria-label="Quitar imagen"
-                className="tap absolute right-2 top-2 grid size-9 place-items-center rounded-full bg-card text-ink shadow-card"
+                className="tap absolute right-2 top-2 grid size-9 place-items-center rounded-full bg-card text-ink shadow-suave"
               >
                 <X className="size-4" aria-hidden />
               </button>

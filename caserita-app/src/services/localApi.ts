@@ -1,18 +1,15 @@
 /**
- * Backend de demostración de Caserita corriendo dentro del navegador.
+ * Caserita funcionando dentro del navegador, sin servidor. Se usa en la demostración (/demo)
+ * y para desarrollar. Repite las reglas de server/app.ts y guarda en este celular.
  *
- * Replica la lógica del servidor (server/app.ts) guardando en localStorage,
- * para poder desarrollar y probar la app sin levantar nada. En producción no
- * se usa: ahí la app habla con /api (ver services/api.ts).
- *
- * La verificación del comprobante, que en producción la hace una persona
- * desde Telegram, aquí se simula: a los 4 segundos el pago queda aceptado.
- * Los productos de muestra vuelven a abrir cada día, para que siempre haya algo.
+ * Lo que en la vida real hace otro, aquí se simula: el pago con QR se confirma solo a los
+ * pocos segundos. Los productos de muestra vuelven a abrir cuando cierran, para que siempre
+ * haya algo que ver.
  */
 import type {
   BolsaConVendedor,
   Categoria,
-  EstadoPago,
+  Cobro,
   MetodoPago,
   MiCuenta,
   NuevaPublicacion,
@@ -22,34 +19,22 @@ import type {
   ReservaConBolsa,
   SesionVendedor,
   Usuario,
+  Vendedor,
 } from '../types'
-import { COMISION_PCT, ERROR_PRECIO, ERROR_PRECIO_NORMAL, precioNormalValido, precioValido } from '../data/precios'
-import { BOLSAS, PLANTILLA_POR_CATEGORIA, UBICACION_USUARIO, VENDEDORES } from '../data/seed'
+import { COMISION_PCT, ERROR_PRECIO, ERROR_PRECIO_NORMAL, MAX_POR_PEDIDO, precioNormalValido, precioValido } from '../data/precios'
+import { BOLSAS, PLANTILLA_POR_CATEGORIA, recojoDeMuestra, VENDEDORES } from '../data/seed'
+import { guardar as guardarEnCelular, leer } from '../lib/almacen'
 import { celularDe } from '../lib/celular'
 import { datosCliente, guardarDatosCliente } from '../lib/cliente'
-import { alcanzaParaQr, ERROR_HORARIO, inicioDelDia, leerHorario, MINUTOS_PARA_PAGAR, proximaVez } from '../lib/horarios'
+import { alcanzaParaQr, ERROR_HORARIO, inicioDelDia, leerHorario, MINUTOS_PARA_PAGAR } from '../lib/horarios'
 import { ErrorApi } from './errores'
 
 // ------------------------------------------------------------------ estado
 
-interface BolsaInterna {
-  id: string
-  vendedorId: string
-  titulo: string
-  descripcion: string
-  categoria: Categoria
-  precioViejo: number
-  precioNuevo: number
-  recojoInicio: string
-  recojoFin: string
-  cierraEn: number
+interface BolsaInterna extends Omit<BolsaConVendedor, 'vendedor' | 'enVenta'> {
   quitada?: boolean
   cantidad: number
-  disponibles: number
-  imagen: string
-  kgComida: number
-  kgCO2: number
-  sorpresa?: boolean
+  /** 0 en las de muestra. */
   creadaEn: number
 }
 
@@ -72,35 +57,31 @@ interface Estado {
   vendedorActual: string | null
 }
 
-/** Códigos para entrar a los puestos de la demostración: 100001, 100002... Los de verdad se sortean. */
+/** Códigos para entrar a los negocios de muestra: 100001, 100002... Los de verdad se sortean. */
 const PIN_DEMO = new Map(VENDEDORES.map((v, i) => [String(100001 + i), v.id]))
 
-// La versión sube cuando cambia el catálogo semilla o la forma del estado.
-const CLAVE = 'caserita:estado:v6'
+// La versión sube cuando cambia el catálogo de muestra o la forma del estado.
+const CLAVE = 'estado:v7'
+
+/** Opiniones y entregas de ejemplo: en la app de verdad cada negocio empieza en cero. */
+const DE_MUESTRA: Record<string, { entregados: number; opiniones: [string, number, string][] }> = {
+  v1: { entregados: 34, opiniones: [['Camila', 5, 'El pan seguía tibio.'], ['Jorge', 5, 'Alcanzó para toda la casa.'], ['Rosa', 4, '']] },
+  v2: { entregados: 21, opiniones: [['Marcelo', 5, 'Porción grande y bien atendido.'], ['Ana', 4, 'Rica la sopa.']] },
+  v3: { entregados: 47, opiniones: [['Lucía', 5, 'Mis hijos felices.'], ['Diego', 5, ''], ['Carla', 4, 'Muy rico, llegué justo a tiempo.']] },
+  v5: { entregados: 15, opiniones: [['Pablo', 5, 'Crocantes todavía.'], ['Sofía', 4, '']] },
+  v8: { entregados: 9, opiniones: [['Luis', 5, 'El mejor cuerito.']] },
+  v9: { entregados: 62, opiniones: [['Patricia', 5, 'Mucha comida por ese precio.'], ['Raúl', 4, ''], ['Elena', 5, 'Volvería todas las semanas.']] },
+}
 
 function estadoInicial(): Estado {
   return {
-    bolsas: BOLSAS.map((b) => ({
-      id: b.id,
-      vendedorId: b.vendedorId,
-      titulo: b.titulo,
-      descripcion: b.descripcion,
-      categoria: b.categoria,
-      precioViejo: b.precioViejo,
-      precioNuevo: b.precioNuevo,
-      recojoInicio: b.recojoInicio,
-      recojoFin: b.recojoFin,
-      cierraEn: proximaVez(b.recojoFin),
-      cantidad: b.disponibles,
-      disponibles: b.disponibles,
-      imagen: b.imagen,
-      kgComida: b.kgComida,
-      kgCO2: b.kgCO2,
-      sorpresa: b.sorpresa,
-      creadaEn: 0,
-    })),
+    bolsas: BOLSAS.map((b) => ({ ...b, ...recojoDeMuestra(b), cantidad: b.disponibles, creadaEn: 0 })),
     reservas: [],
-    opiniones: [],
+    opiniones: Object.entries(DE_MUESTRA).flatMap(([vendedorId, m]) =>
+      m.opiniones.map(([nombre, estrellas, comentario], i) => ({
+        vendedorId, nombre, estrellas, comentario, fecha: 'Ejemplo', reservaId: `muestra-${vendedorId}-${i}`,
+      })),
+    ),
     vendedorActual: null,
   }
 }
@@ -108,89 +89,40 @@ function estadoInicial(): Estado {
 /** Los de muestra que ya cerraron abren de nuevo, como si los hubieran publicado otra vez. */
 function reabrirMuestras(e: Estado): Estado {
   for (const b of e.bolsas) {
-    if (b.creadaEn === 0 && b.cierraEn <= Date.now()) {
-      b.cierraEn = proximaVez(b.recojoFin)
-      b.disponibles = b.cantidad
-    }
+    const muestra = b.creadaEn === 0 && b.cierraEn <= Date.now() && BOLSAS.find((x) => x.id === b.id)
+    if (muestra) Object.assign(b, recojoDeMuestra(muestra), { disponibles: b.cantidad })
   }
   return e
 }
 
-function cargar(): Estado {
-  try {
-    const crudo = localStorage.getItem(CLAVE)
-    if (crudo) return reabrirMuestras(JSON.parse(crudo) as Estado)
-  } catch {
-    // localStorage lleno o JSON corrupto: se re-siembra.
-  }
-  const inicial = estadoInicial()
-  guardar(inicial)
-  return inicial
-}
+const guardar = () => guardarEnCelular(CLAVE, estado)
 
-let estado: Estado = cargar()
-
-function guardar(e: Estado = estado): void {
-  try {
-    localStorage.setItem(CLAVE, JSON.stringify(e))
-  } catch {
-    // Sin espacio: la demo sigue viva en memoria.
-  }
-}
+const estado: Estado = reabrirMuestras(leer<Estado | null>(CLAVE, null) ?? estadoInicial())
+guardar()
 
 // --------------------------------------------------------------- utilidades
 
 const VENDEDOR_POR_ID = new Map(VENDEDORES.map((v) => [v.id, v] as const))
 
-function distanciaKm(a: [number, number], b: [number, number]): number {
-  const R = 6371
-  const rad = (g: number) => (g * Math.PI) / 180
-  const dLat = rad(b[0] - a[0])
-  const dLon = rad(b[1] - a[1])
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLon / 2) ** 2
-  return Math.round(2 * R * Math.asin(Math.sqrt(h)) * 1.25 * 10) / 10
-}
-
-const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ'
-function nuevoCodigo(): string {
-  const l = () => LETRAS[Math.floor(Math.random() * LETRAS.length)]
-  const d = () => Math.floor(Math.random() * 9) + 1
-  return `${l()}${d()}-${l()}${d()}`
-}
-
-function ratingDe(vendedorId: string): { rating: number; opiniones: number } {
-  const ops = estado.opiniones.filter((o) => o.vendedorId === vendedorId)
-  if (ops.length === 0) return { rating: 0, opiniones: 0 }
-  const prom = ops.reduce((s, o) => s + o.estrellas, 0) / ops.length
-  return { rating: Math.round(prom * 10) / 10, opiniones: ops.length }
+function conConfianza(v: Vendedor): Vendedor {
+  const suyas = estado.opiniones.filter((o) => o.vendedorId === v.id)
+  const promedio = suyas.reduce((s, o) => s + o.estrellas, 0) / (suyas.length || 1)
+  const entregadas = estado.reservas.filter((r) => r.vendedorId === v.id && r.estado === 'entregada').length
+  return {
+    ...v,
+    rating: Math.round(promedio * 10) / 10,
+    opiniones: suyas.length,
+    entregados: (DE_MUESTRA[v.id]?.entregados ?? 0) + entregadas,
+  }
 }
 
 const enVenta = (b: BolsaInterna) => !b.quitada && b.cierraEn > Date.now()
 
-function armarBolsa(b: BolsaInterna): BolsaConVendedor {
-  const v = VENDEDOR_POR_ID.get(b.vendedorId) ?? VENDEDORES[0]
-  const { rating, opiniones } = ratingDe(b.vendedorId)
-  return {
-    id: b.id,
-    vendedorId: b.vendedorId,
-    titulo: b.titulo,
-    descripcion: b.descripcion,
-    categoria: b.categoria,
-    precioViejo: b.precioViejo,
-    precioNuevo: b.precioNuevo,
-    recojoInicio: b.recojoInicio,
-    recojoFin: b.recojoFin,
-    cierraEn: b.cierraEn,
-    enVenta: enVenta(b),
-    disponibles: b.disponibles,
-    imagen: b.imagen,
-    kgComida: b.kgComida,
-    kgCO2: b.kgCO2,
-    sorpresa: b.sorpresa,
-    distanciaKm: distanciaKm(UBICACION_USUARIO, [v.lat, v.lng]),
-    vendedor: { ...v, rating, opiniones },
-  }
-}
+const armarBolsa = (b: BolsaInterna): BolsaConVendedor => ({
+  ...b,
+  enVenta: enVenta(b),
+  vendedor: conConfianza(VENDEDOR_POR_ID.get(b.vendedorId)!),
+})
 
 const bolsaDe = (r: ReservaInterna) => estado.bolsas.find((b) => b.id === r.bolsaId)!
 
@@ -205,29 +137,16 @@ function liberarSinPagar() {
   for (const r of estado.reservas) {
     if (!esperaPago(r) || limiteDePago(r) > Date.now()) continue
     r.estado = 'vencida'
-    bolsaDe(r).disponibles += 1
+    bolsaDe(r).disponibles += r.cantidad
   }
 }
 
 function armar(r: ReservaInterna, conCliente = false): ReservaConBolsa {
-  const d = datosCliente()
   return {
-    id: r.id,
-    bolsaId: r.bolsaId,
-    codigo: r.codigo,
+    ...r,
     estado: sinRecoger(r) ? 'sin_recoger' : r.estado,
-    canceladaPor: r.canceladaPor,
-    fecha: r.fecha,
-    creadaEn: r.creadaEn,
-    total: r.total,
-    metodoPago: r.metodoPago,
-    estadoPago: r.estadoPago,
     pagarHasta: esperaPago(r) ? limiteDePago(r) : undefined,
-    referenciaPago: r.referenciaPago,
-    devolucion: r.devolucion,
-    nota: r.nota,
-    calificacion: r.calificacion,
-    cliente: conCliente ? { nombre: d.nombre, telefono: d.telefono } : undefined,
+    cliente: conCliente ? datosCliente() : undefined,
     bolsa: armarBolsa(bolsaDe(r)),
   }
 }
@@ -238,19 +157,34 @@ function buscar(id: string): ReservaInterna {
   return r
 }
 
+/** La que se puede cambiar: ni entregada ni cancelada. */
+function buscarActiva(id: string): ReservaInterna {
+  const r = buscar(id)
+  if (r.estado !== 'activa') throw new ErrorApi('Este pedido ya está cerrado', 409)
+  return r
+}
+
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // -------------------------------------------------------------------- bolsas
 
 export async function getBolsas(): Promise<BolsaConVendedor[]> {
+  await espera(250)
+  reabrirMuestras(estado)
   liberarSinPagar()
   return estado.bolsas.filter(enVenta).sort((a, b) => b.creadaEn - a.creadaEn).map(armarBolsa)
 }
 
 export async function getBolsa(id: string): Promise<BolsaConVendedor> {
   const b = estado.bolsas.find((x) => x.id === id)
-  if (!b) throw new ErrorApi('Bolsa no encontrada', 404)
+  if (!b) throw new ErrorApi('Esta comida ya no está', 404)
   return armarBolsa(b)
+}
+
+export async function getNegocio(id: string): Promise<Vendedor> {
+  const v = VENDEDOR_POR_ID.get(id)
+  if (!v) throw new ErrorApi('Este negocio ya no está en Caserita', 404)
+  return conConfianza(v)
 }
 
 export async function getOpiniones(vendedorId: string): Promise<Opinion[]> {
@@ -267,38 +201,39 @@ export async function getReservas(): Promise<ReservaConBolsa[]> {
   return [...estado.reservas].sort((a, b) => b.creadaEn - a.creadaEn).map((r) => armar(r))
 }
 
-export async function getReserva(id: string): Promise<ReservaConBolsa> {
-  return armar(buscar(id))
-}
-
 export async function crearReserva(
   bolsaId: string,
   metodoPago: MetodoPago,
-  datos: { nombre: string; telefono: string; nota?: string },
+  datos: { nombre: string; telefono: string; cantidad: number },
 ): Promise<ReservaConBolsa> {
+  await espera(400)
+  const { cantidad } = datos
   const b = estado.bolsas.find((x) => x.id === bolsaId)
-  if (!b) throw new ErrorApi('Bolsa no encontrada', 404)
+  if (!b) throw new ErrorApi('Esta comida ya no está', 404)
+  if (cantidad < 1 || cantidad > MAX_POR_PEDIDO) throw new ErrorApi(`En un pedido puedes llevar de 1 a ${MAX_POR_PEDIDO}`, 400)
   if (!enVenta(b)) throw new ErrorApi('Esta comida ya no está a la venta', 409)
-  if (b.disponibles <= 0) throw new ErrorApi('Se agotó mientras reservabas', 409)
+  if (b.disponibles < cantidad) {
+    throw new ErrorApi(b.disponibles > 0 ? `Solo quedan ${b.disponibles}: baja la cantidad` : 'Se agotó mientras reservabas', 409)
+  }
   if (metodoPago === 'qr') {
     if (!celularDe(datos.telefono)) throw new ErrorApi('Para pagar con QR escribe tu celular de 8 números', 400)
     if (!alcanzaParaQr(b.cierraEn)) throw new ErrorApi('Falta poco para que termine el recojo: elige efectivo y paga al llegar', 409)
   }
-  guardarDatosCliente({ nombre: datos.nombre, telefono: datos.telefono })
+  guardarDatosCliente(datos)
 
-  b.disponibles -= 1
+  b.disponibles -= cantidad
   const ahora = Date.now()
   const nueva: ReservaInterna = {
     id: `r${ahora.toString(36)}`,
     bolsaId,
     vendedorId: b.vendedorId,
-    codigo: nuevoCodigo(),
+    codigo: String(1000 + Math.floor(Math.random() * 9000)),
     estado: 'activa',
     fecha: 'Hoy',
-    total: b.precioNuevo,
-    metodoPago: metodoPago === 'qr' ? 'qr' : 'efectivo',
+    cantidad,
+    total: b.precioNuevo * cantidad,
+    metodoPago,
     estadoPago: 'pendiente',
-    nota: datos.nota,
     creadaEn: ahora,
     actualizadaEn: ahora,
   }
@@ -307,29 +242,40 @@ export async function crearReserva(
   return armar(nueva)
 }
 
-export async function subirComprobante(id: string, imagen: string): Promise<ReservaConBolsa> {
+/** Cuánto tarda en "pagarse" un QR de la demostración. */
+const PAGO_DEMO_MS = 8_000
+const qrAbiertos = new Map<string, number>()
+
+/** Un QR que no cobra nada: si alguien lo escanea, lee justamente eso. */
+export async function crearCobro(id: string): Promise<Cobro> {
+  const r = buscarActiva(id)
+  if (r.estadoPago === 'pagado') return { estado: 'pagado', prueba: true }
+  if (!qrAbiertos.has(id)) qrAbiertos.set(id, Date.now())
+  const { toDataURL } = await import('qrcode')
+  const qr = await toDataURL('Ejemplo de Caserita: este QR no cobra nada.', { width: 480, margin: 2, color: { dark: '#17201A' } })
+  return { estado: 'pendiente', qr, segundos: 300, prueba: true }
+}
+
+export async function getCobro(id: string): Promise<Cobro> {
   const r = buscar(id)
-  if (!imagen.startsWith('data:image/')) throw new ErrorApi('El comprobante debe ser una imagen', 400)
-  if (r.estado !== 'activa') throw new ErrorApi('Esta reserva ya no está activa', 409)
-  if (r.estadoPago === 'pagado') throw new ErrorApi('Este pedido ya está pagado', 409)
-  r.metodoPago = 'qr'
-  r.estadoPago = 'verificando'
+  if (r.estadoPago !== 'pagado' && Date.now() - (qrAbiertos.get(id) ?? Infinity) > PAGO_DEMO_MS) {
+    r.metodoPago = 'qr'
+    r.estadoPago = 'pagado'
+    r.referenciaPago = 'EJEMPLO'
+    guardar()
+  }
+  return r.estadoPago === 'pagado' ? { estado: 'pagado', prueba: true } : crearCobro(id)
+}
+
+export async function subirComprobante(id: string): Promise<ReservaConBolsa> {
+  const r = buscarActiva(id)
+  Object.assign(r, { metodoPago: 'qr', estadoPago: 'pagado', referenciaPago: 'EJEMPLO' })
   guardar()
-  // Simula a la persona que acepta desde Telegram.
-  window.setTimeout(() => {
-    const x = estado.reservas.find((y) => y.id === id)
-    if (x && x.estadoPago === 'verificando') {
-      x.estadoPago = 'pagado'
-      x.referenciaPago = 'DEMO'
-      guardar()
-    }
-  }, 4000)
   return armar(r)
 }
 
 export async function pagarAlRecoger(id: string): Promise<ReservaConBolsa> {
-  const r = buscar(id)
-  if (r.estado !== 'activa') throw new ErrorApi('Esta reserva ya no está activa', 409)
+  const r = buscarActiva(id)
   if (r.estadoPago === 'pagado') throw new ErrorApi('Este pedido ya está pagado', 409)
   r.metodoPago = 'efectivo'
   r.estadoPago = 'pendiente'
@@ -346,20 +292,18 @@ function entregar(r: ReservaInterna) {
 }
 
 export async function marcarRecogidaApi(id: string): Promise<ReservaConBolsa> {
-  const r = buscar(id)
-  if (r.estado !== 'activa') throw new ErrorApi('Esta reserva ya no está activa', 409)
+  const r = buscarActiva(id)
   entregar(r)
   guardar()
   return armar(r)
 }
 
 export async function cancelarReservaApi(id: string): Promise<void> {
-  const r = buscar(id)
-  if (r.estado !== 'activa') throw new ErrorApi('Esta reserva ya no se puede cancelar', 409)
+  const r = buscarActiva(id)
   if (r.estadoPago === 'pagado') throw new ErrorApi('Ya está pagado: este pedido no se puede cancelar', 409)
   r.estado = 'cancelada'
   r.canceladaPor = 'vecino'
-  bolsaDe(r).disponibles += 1
+  bolsaDe(r).disponibles += r.cantidad
   guardar()
 }
 
@@ -384,17 +328,17 @@ export async function calificarApi(id: string, estrellas: number, comentario: st
 // ------------------------------------------------------------------- usuario
 
 export async function getUsuario(): Promise<Usuario> {
-  const d = datosCliente()
   const validas = estado.reservas.filter((r) => r.estado === 'entregada' || (r.estado === 'activa' && !sinRecoger(r)))
+  const sumar = (cuanto: (r: ReservaInterna) => number) => validas.reduce((s, r) => s + cuanto(r), 0)
+  const comidas = sumar((r) => r.cantidad)
   return {
     id: 'local',
-    nombre: d.nombre,
+    ...datosCliente(),
     ciudad: 'Santa Cruz de la Sierra',
-    telefono: d.telefono,
-    comidasRescatadas: validas.length,
-    comidasEsteMes: validas.length,
-    kgCO2Evitado: Math.round(validas.reduce((s, r) => s + bolsaDe(r).kgCO2, 0) * 10) / 10,
-    bsAhorrados: validas.reduce((s, r) => s + bolsaDe(r).precioViejo - bolsaDe(r).precioNuevo, 0),
+    comidasRescatadas: comidas,
+    comidasEsteMes: comidas,
+    kgCO2Evitado: Math.round(sumar((r) => bolsaDe(r).kgCO2 * r.cantidad) * 10) / 10,
+    bsAhorrados: sumar((r) => (bolsaDe(r).precioViejo - bolsaDe(r).precioNuevo) * r.cantidad),
   }
 }
 
@@ -403,20 +347,20 @@ export async function actualizarUsuario(datos: { nombre: string; telefono: strin
   return getUsuario()
 }
 
-// -------------------------------------------------------------------- casera
+// --------------------------------------------------------- panel del negocio
 
 export async function entrarVendedor(pin: string): Promise<SesionVendedor> {
   await espera(300)
   const id = PIN_DEMO.get(pin.trim())
-  if (!id) throw new ErrorApi('Ese código no corresponde a ningún puesto', 401)
-  const v = VENDEDOR_POR_ID.get(id)!
+  if (!id) throw new ErrorApi('Ese código no corresponde a ningún negocio', 401)
+  const { nombre, tipo, direccion } = VENDEDOR_POR_ID.get(id)!
   estado.vendedorActual = id
   guardar()
-  return { token: `demo.${id}`, vendedor: { id: v.id, nombre: v.nombre, tipo: v.tipo, direccion: v.direccion } }
+  return { token: `demo.${id}`, vendedor: { id, nombre, tipo, direccion } }
 }
 
 function vendedorActual(): string {
-  if (!estado.vendedorActual) throw new ErrorApi('Entra con el código de tu puesto', 401)
+  if (!estado.vendedorActual) throw new ErrorApi('Entra con el código de tu negocio', 401)
   return estado.vendedorActual
 }
 
@@ -427,7 +371,9 @@ const armarPublicacion = (b: BolsaInterna): Publicacion => ({
   precio: b.precioNuevo,
   precioNormal: b.precioViejo > b.precioNuevo ? b.precioViejo : undefined,
   horario: `${b.recojoInicio}-${b.recojoFin}`,
-  vendidas: estado.reservas.filter((r) => r.bolsaId === b.id && (r.estado === 'activa' || r.estado === 'entregada')).length,
+  vendidas: estado.reservas
+    .filter((r) => r.bolsaId === b.id && (r.estado === 'activa' || r.estado === 'entregada'))
+    .reduce((s, r) => s + r.cantidad, 0),
   titulo: b.titulo,
   descripcion: b.descripcion,
   imagen: b.imagen,
@@ -461,6 +407,7 @@ export async function quitarPublicacion(id: string): Promise<void> {
 
 export async function crearPublicacion(datos: NuevaPublicacion): Promise<Publicacion> {
   const vid = vendedorActual()
+  await espera(400)
   const { categoria, cantidad, precio, precioNormal = precio, horario, titulo, descripcion, imagen, sorpresa } = datos
   const plantilla = PLANTILLA_POR_CATEGORIA[categoria as Categoria]
   if (!plantilla) throw new ErrorApi('Categoría desconocida', 400)
@@ -501,16 +448,15 @@ export async function getPedidosVendedor(): Promise<ReservaConBolsa[]> {
     .map((r) => armar(r, true))
 }
 
-function pedidoDeLaCasera(id: string): ReservaInterna {
+function pedidoDelNegocio(id: string): ReservaInterna {
   const vid = vendedorActual()
-  const r = buscar(id)
+  const r = buscarActiva(id)
   if (r.vendedorId !== vid) throw new ErrorApi('Pedido no encontrado', 404)
-  if (r.estado !== 'activa') throw new ErrorApi('Este pedido ya fue cerrado', 409)
   return r
 }
 
 export async function rechazarPedido(id: string): Promise<ReservaConBolsa> {
-  const r = pedidoDeLaCasera(id)
+  const r = pedidoDelNegocio(id)
   r.estado = 'cancelada'
   r.canceladaPor = 'casera'
   if (r.metodoPago === 'qr' && r.estadoPago === 'pagado') r.devolucion = { monto: r.total, hecha: false }
@@ -535,7 +481,7 @@ export async function getMiCuenta(): Promise<MiCuenta> {
 }
 
 export async function entregarPedido(id: string, enEfectivo?: boolean): Promise<ReservaConBolsa> {
-  const r = pedidoDeLaCasera(id)
+  const r = pedidoDelNegocio(id)
   if (r.metodoPago === 'qr' && r.estadoPago !== 'pagado') {
     if (enEfectivo) r.metodoPago = 'efectivo'
     else r.estadoPago = 'verificando'
@@ -544,13 +490,3 @@ export async function entregarPedido(id: string, enEfectivo?: boolean): Promise<
   guardar()
   return armar(r, true)
 }
-
-// ---------------------------------------------------------------------- demo
-
-export async function reiniciarServidor(): Promise<{ ok: true }> {
-  estado = estadoInicial()
-  guardar()
-  return { ok: true }
-}
-
-export type { EstadoPago }

@@ -86,6 +86,7 @@ const res = await api('POST', '/reservas', { bolsaId: 'b7', metodoPago: 'qr', no
 espera(res.status === 201, 'reserva creada')
 const reserva = res.cuerpo as { id: string; codigo: string; estadoPago: string; estado: string; total: number }
 espera(reserva.estadoPago === 'pendiente' && reserva.estado === 'activa', 'queda activa y con pago pendiente')
+espera(/^\d{4}$/.test(reserva.codigo), `el código es de 4 números, fácil de dictar: ${reserva.codigo}`)
 const b7b = (await api('GET', '/bolsas/b7')).cuerpo as { disponibles: number }
 espera(b7b.disponibles === b7.disponibles - 1, 'el stock bajó en 1')
 
@@ -132,11 +133,11 @@ espera(b1.disponibles === 4, 'el stock volvió')
 console.log('8. la casera publica')
 const pub = await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 3, precio: 12, horario: '20:00-21:00', titulo: 'Salchipapa de cierre', descripcion: 'Las últimas tres' }, vend)
 espera(pub.status === 201, 'publicación creada')
-for (const precio of [7, 21, 12.5, 'x']) {
+for (const precio of [7, 101, 12.5, 'x']) {
   const mala = await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 1, precio, horario: '20:00-21:00', titulo: 'No', descripcion: 'No' }, vend)
   espera(mala.status === 400, `precio ${precio} rechazado`)
 }
-for (const precio of [8, 20]) {
+for (const precio of [8, 100]) {
   const buena = await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 1, precio, horario: '20:00-21:00', titulo: 'Sí', descripcion: 'Sí' }, vend)
   espera(buena.status === 201, `precio ${precio} aceptado`)
 }
@@ -149,6 +150,45 @@ const precioTachado = async (r: { cuerpo: unknown }) =>
 espera((await precioTachado(await conNormal())) === 10, 'si no dice cuánto cuesta normalmente, no se inventa un descuento')
 espera((await precioTachado(await conNormal(25))) === 25, 'si lo dice, es el que sale tachado')
 espera((await Promise.all([9, 0, -5, 12.5, 2500, 'x'].map(conNormal))).every((r) => r.status === 400), 'y no puede ser menor que el de hoy ni un disparate')
+
+const foto = `data:image/jpeg;base64,${Buffer.alloc(40_000, 7).toString('base64')}`
+const conFoto = (imagen: unknown, cab = vend) =>
+  api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 1, precio: 10, horario: '20:00-21:00', titulo: 'Con foto', descripcion: 'x', imagen }, cab)
+const suFoto = ((await conFoto(foto)).cuerpo as { imagen: string }).imagen
+espera(suFoto.startsWith('/api/fotos/'), 'puede publicar con una foto que sacó')
+const servida = await api('GET', suFoto.replace('/api', ''))
+espera(servida.status === 200 && servida.imagen?.tipo === 'image/jpeg' && servida.imagen.bytes.byteLength === 40_000, 'y la foto se ve igual que como la mandó')
+espera(((await conFoto(suFoto)).cuerpo as { imagen: string }).imagen === suFoto, 'al repetir la publicación usa la misma foto, sin subirla de nuevo')
+espera(((await conFoto(suFoto, { 'x-vendedor-token': otraCasera.token })).cuerpo as { imagen: string }).imagen.startsWith('/img/'), 'otro negocio no puede usar esa foto')
+espera((await conFoto('data:text/html;base64,PGI+aG9sYTwvYj4=')).status === 400, 'lo que no es una foto se rechaza')
+espera((await conFoto(`data:image/jpeg;base64,${Buffer.alloc(1_000_000, 7).toString('base64')}`)).status === 413, 'y una demasiado pesada también')
+espera(((await conFoto('https://otra-pagina.com/x.jpg')).status) === 400, 'no se aceptan fotos de otras páginas')
+espera((await api('GET', '/fotos/no-existe')).status === 404, 'una foto que no existe da 404')
+
+console.log('8b. la página del negocio')
+const negocio = (await api('GET', '/vendedores/v7')).cuerpo as Record<string, unknown>
+espera(negocio.nombre === 'Carrito de Don Grover' && negocio.rating === 4 && negocio.opiniones === 1 && negocio.entregados === 1, 'muestra estrellas, opiniones y pedidos entregados de verdad')
+espera(!('pin' in negocio) && !('codigo' in negocio) && !('telefono' in negocio), 'sin su código ni su celular')
+espera((await api('GET', '/vendedores/nadie')).status === 404, 'un negocio que no existe da 404')
+
+console.log('8c. varias unidades en un pedido')
+const familia = { 'x-cliente-id': 'prueba-familia-0001' }
+const quedanDe = async (id: string) => ((await api('GET', `/bolsas/${id}`)).cuerpo as { disponibles: number }).disponibles
+const b3 = (await api('GET', '/bolsas/b3')).cuerpo as { disponibles: number; precioNuevo: number; precioViejo: number; kgCO2: number; vendedorId: string }
+const varias = (cantidad: unknown) => api('POST', '/reservas', { bolsaId: 'b3', metodoPago: 'efectivo', cantidad, nombre: 'Familia' }, familia)
+espera((await Promise.all([0, -1, 1.5, 6, 'x'].map(varias))).every((r) => r.status === 400), 'solo se aceptan de 1 a 5')
+const tres = (await varias(3)).cuerpo as { id: string; cantidad: number; total: number }
+espera(tres.cantidad === 3 && tres.total === b3.precioNuevo * 3, `3 unidades cuestan Bs ${tres.total}`)
+espera((await quedanDe('b3')) === b3.disponibles - 3, 'y bajan 3 del stock')
+const demas = await varias(5)
+espera(demas.status === 409 && /quedan 3/.test((demas.cuerpo as { error: string }).error), 'si pide más de lo que queda, se le dice cuántas hay')
+const dos = (await varias(2)).cuerpo as { id: string }
+await api('DELETE', `/reservas/${dos.id}`, undefined, familia)
+espera((await quedanDe('b3')) === b3.disponibles - 3, 'al cancelar vuelven todas las que había pedido')
+const entraB3 = (await api('POST', '/vendedor/entrar', { pin: codigoDe(b3.vendedorId) })).cuerpo as { token: string }
+await api('PATCH', `/vendedor/pedidos/${tres.id}/entregar`, undefined, { 'x-vendedor-token': entraB3.token })
+const suImpacto = (await api('GET', '/usuario', undefined, familia)).cuerpo as { comidasRescatadas: number; bsAhorrados: number }
+espera(suImpacto.comidasRescatadas === 3 && suImpacto.bsAhorrados === (b3.precioViejo - b3.precioNuevo) * 3, 'y el ahorro cuenta las 3')
 
 console.log('9. webhook de Telegram con acción ok')
 const res2 = (await api('POST', '/reservas', { bolsaId: 'b2', metodoPago: 'qr' }, cliente)).cuerpo as { id: string }
@@ -585,6 +625,12 @@ espera((await verReserva(h8.id)).estado === 'activa', 'si se rechaza el comproba
 pasan(15 * 60 + 1)
 await abrirApp()
 espera((await verReserva(h8.id)).estado === 'vencida', 'y después sí se libera')
+const antesDeVarias = await quedan(noche)
+await api('POST', '/reservas', { bolsaId: noche, metodoPago: 'qr', cantidad: 3, nombre: 'Familia', telefono: '70012345' }, { 'x-cliente-id': 'prueba-familia-0002' })
+espera((await quedan(noche)) === antesDeVarias - 3, 'quien reserva 3 con QR aparta 3')
+pasan(15 * 60 + 1)
+await abrirApp()
+espera((await quedan(noche)) === antesDeVarias, 'y si no paga, vuelven las 3')
 
 console.log('15. la comida se vende solo el día que se publica')
 irA('22:40')

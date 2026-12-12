@@ -1,16 +1,30 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
-import App from './App'
+import { RouterProvider } from 'react-router-dom'
+import { LugarProvider } from './lugar'
+import { rutas } from './rutas'
 import { StoreProvider } from './store'
 import './index.css'
 
+// Si se publicó una versión nueva con la app abierta, los pedazos de la anterior ya no existen:
+// se vuelve a abrir una vez, sin entrar en un círculo si lo que falla es la señal.
+window.addEventListener('vite:preloadError', () => {
+  const LLAVE = 'caserita:recarga'
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(LLAVE) ?? 0) < 30_000) return
+    sessionStorage.setItem(LLAVE, String(Date.now()))
+  } catch {
+    return
+  }
+  window.location.reload()
+})
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <StoreProvider>
-        <App />
-      </StoreProvider>
-    </BrowserRouter>
+    <StoreProvider>
+      <LugarProvider>
+        <RouterProvider router={rutas} />
+      </LugarProvider>
+    </StoreProvider>
   </React.StrictMode>,
 )

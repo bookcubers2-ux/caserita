@@ -4,28 +4,255 @@
 
 :root {
   color-scheme: light;
+  /* Alto de la barra de abajo del teléfono y de la de arriba de la computadora. */
+  --nav: 4.25rem;
+  --barra: 0px;
+}
+@media (min-width: 1024px) {
+  :root {
+    --nav: 0px;
+    --barra: 4rem;
+  }
+}
+/* Con la franja de arriba puesta (demostración o sin señal), lo que se pega arriba baja ese tanto. */
+html.con-franja {
+  --franja: 2.5rem;
 }
 
 @layer base {
+  html {
+    /* Ni el celular ni el navegador cambian el tamaño de letra por su cuenta al girar. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  html.sin-scroll {
+    overflow: hidden;
+  }
   body {
-    @apply bg-surface font-sans text-ink antialiased;
+    @apply bg-background font-sans text-ink antialiased;
+    overscroll-behavior-y: none;
+  }
+  /* Quien navega con teclado siempre ve dónde está. */
+  :focus-visible {
+    outline: 3px solid #1b5fd1;
+    outline-offset: 2px;
+  }
+  /* Con menos de 16 px el iPhone hace zoom al tocar un casillero. */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
   }
 }
 
 @layer components {
-  /* Telefono: columna centrada de 448px. Computadora: ocupa el resto del ancho. */
-  .shell {
-    @apply relative mx-auto min-h-dvh w-full max-w-md bg-background;
-    @apply lg:mx-0 lg:max-w-none lg:flex-1 lg:bg-surface;
-  }
-  /* Contenedor interno de cada pantalla en escritorio. */
+  /* El ancho de cada pantalla: todo en el teléfono, centrado en la computadora. */
   .pagina {
-    @apply lg:mx-auto lg:w-full lg:max-w-6xl lg:px-10 lg:pb-12 lg:pt-8;
+    @apply mx-auto w-full max-w-6xl px-4 lg:px-8;
   }
   .tap {
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     user-select: none;
+  }
+  /* Fila que se desliza de lado y frena en cada tarjeta. */
+  .carrusel {
+    @apply flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain;
+    /* La primera tarjeta frena con su margen a la vista, no pegada al borde. */
+    scroll-padding-inline: 1rem;
+    scrollbar-width: none;
+  }
+  .carrusel > * {
+    @apply shrink-0 snap-start;
+  }
+  /* Fila de botones chicos que se desliza libre, sin frenar en ninguno. */
+  .deslizable {
+    @apply flex overflow-x-auto overscroll-x-contain;
+    scrollbar-width: none;
+  }
+  .deslizable > * {
+    @apply shrink-0;
+  }
+  .carrusel::-webkit-scrollbar,
+  .deslizable::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* La pantalla entera menos las barras: para el mapa. */
+.alto-pantalla {
+  height: calc(100dvh - var(--franja, 0px) - var(--barra) - var(--nav) - env(safe-area-inset-bottom));
+}
+
+/* Aviso corto de abajo. Se le quita lo que el navegador le pone a un popover. */
+.aviso {
+  position: fixed;
+  inset: auto 0 calc(var(--nav) + env(safe-area-inset-bottom) + 1rem) 0;
+  z-index: 950;
+  margin: 0 auto;
+  width: min(24rem, calc(100vw - 2rem));
+  border: 0;
+  border-radius: 1rem;
+  padding: 0.75rem 1rem;
+  background: #17201a;
+  color: #fff7ea;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+  text-align: center;
+  box-shadow: 0 10px 24px -10px rgb(23 32 26 / 0.35);
+  overflow: visible;
+}
+
+/* Barrita de arriba mientras se descarga una pantalla. */
+.cargando-pantalla {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 960;
+  height: 3px;
+  background: #f26522;
+  transform-origin: left;
+}
+
+/* ------------------------------------------------------------------ paneles */
+
+/* Suben desde abajo en el teléfono y salen al centro en la computadora. */
+.hoja {
+  position: fixed;
+  inset: auto 0 var(--teclado, 0px) 0;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 34rem;
+  max-height: calc(100dvh - var(--teclado, 0px) - 2rem);
+  padding: 0;
+  border: 0;
+  border-radius: 1.75rem 1.75rem 0 0;
+  background: #fff7ea;
+  color: inherit;
+  overflow: hidden;
+  animation: hoja-sube 0.32s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+.hoja[open] {
+  display: flex;
+  flex-direction: column;
+}
+.hoja::backdrop {
+  background: rgb(23 32 26 / 0.5);
+  animation: aparece 0.25s ease both;
+}
+.hoja[data-cerrando] {
+  animation: hoja-baja 0.2s ease-in both;
+}
+.hoja[data-cerrando]::backdrop {
+  animation: aparece 0.2s ease reverse both;
+}
+@media (min-width: 640px) {
+  .hoja {
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+    border-radius: 1.75rem;
+    animation-name: hoja-entra;
+  }
+  .hoja[data-cerrando] {
+    animation-name: hoja-sale;
+  }
+}
+@keyframes hoja-sube {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes hoja-baja {
+  from {
+    transform: translateY(var(--arrastre, 0px));
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes hoja-entra {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+@keyframes hoja-sale {
+  to {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+@keyframes aparece {
+  from {
+    opacity: 0;
+  }
+}
+
+/* -------------------------------------------------------- paso entre pantallas */
+
+/* Adelante, lo nuevo entra desde la derecha; atrás, al revés; entre pestañas solo se funde. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.24s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html[data-nav='adelante']::view-transition-old(root) {
+  animation-name: sale-izquierda;
+}
+html[data-nav='adelante']::view-transition-new(root) {
+  animation-name: entra-derecha;
+}
+html[data-nav='atras']::view-transition-old(root) {
+  animation-name: sale-derecha;
+}
+html[data-nav='atras']::view-transition-new(root) {
+  animation-name: entra-izquierda;
+}
+/* El iPhone ya anima solo cuando se vuelve deslizando el dedo: dos animaciones juntas se ven mal. */
+html[data-nav='ninguno']::view-transition-group(*),
+html[data-nav='ninguno']::view-transition-old(*),
+html[data-nav='ninguno']::view-transition-new(*) {
+  animation: none;
+}
+/* La foto crece desde la tarjeta hasta la ficha del producto. */
+::view-transition-group(foto) {
+  animation-duration: 0.3s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-old(foto),
+::view-transition-new(foto) {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  overflow: clip;
+}
+/* La barra de abajo se queda quieta mientras cambia el resto. */
+::view-transition-group(barra) {
+  z-index: 10;
+}
+@keyframes entra-derecha {
+  from {
+    opacity: 0;
+    transform: translateX(40px);
+  }
+}
+@keyframes sale-izquierda {
+  to {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+@keyframes entra-izquierda {
+  from {
+    opacity: 0;
+    transform: translateX(-40px);
+  }
+}
+@keyframes sale-derecha {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
   }
 }
 
@@ -35,7 +262,11 @@
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  ::backdrop,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -45,6 +276,8 @@
     animation: spin 2.4s linear infinite !important;
   }
 }
+
+/* -------------------------------------------------------------------- mapa */
 
 /* Pines del mapa real: el HTML del divIcon se posiciona solo. */
 .caserita-pin {
@@ -69,7 +302,7 @@
 }
 
 .leaflet-control-attribution {
-  font-size: 9px;
+  font-size: 10px;
   background: rgb(255 255 255 / 0.75);
 }
 .leaflet-control-attribution a {

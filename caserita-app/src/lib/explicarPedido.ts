@@ -31,11 +31,11 @@ function segunEstado(r: Reserva): Explicacion {
         titulo: 'No recogiste tu pedido',
         detalle:
           r.estadoPago === 'pagado'
-            ? 'El horario ya terminó. La casera te lo guardó, por eso el dinero no se devuelve.'
+            ? 'El horario ya terminó. El negocio te lo guardó, por eso el dinero no se devuelve.'
             : 'El horario ya terminó. Si otro día no puedes ir, cancela antes: así otro vecino aprovecha la comida.',
       }
     case 'cancelada':
-      if (r.canceladaPor === 'casera') return { corto: 'Cancelado', titulo: 'La casera ya no tiene tu pedido', detalle: 'No vayas a recogerlo.' }
+      if (r.canceladaPor === 'casera') return { corto: 'Cancelado', titulo: 'El negocio ya no tiene tu pedido', detalle: 'No vayas a recogerlo.' }
       if (r.canceladaPor === 'caserita') return { corto: 'Cancelado', titulo: 'Cancelamos tu pedido', detalle: 'No vayas a recogerlo.' }
       return { corto: 'Cancelado', titulo: 'Pedido cancelado', detalle: 'Lo cancelaste.' }
     case 'activa':

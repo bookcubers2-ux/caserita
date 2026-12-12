@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="es">
   <head>
     <script>
@@ -14,22 +14,47 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#167A3C" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Caserita" />
-    <title>Caserita · Comida del día a mitad de precio en Santa Cruz</title>
+    <title>Caserita · Comida del día con descuento en Santa Cruz</title>
     <meta
       name="description"
-      content="Comida en buen estado a mitad de precio cerca de ti en Santa Cruz. Mira qué es, reserva y recoge. Desde Bs 8."
+      content="Comida del día que sobró en buen estado, con descuento y cerca de ti en Santa Cruz. Mira qué es, reserva y recoge. Desde Bs 8."
     />
+    <!-- Lo que se ve al compartir el enlace por WhatsApp. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Caserita" />
+    <meta property="og:locale" content="es_BO" />
+    <meta property="og:url" content="https://www.caserita.shop/" />
+    <meta property="og:title" content="Caserita · Comida del día con descuento en Santa Cruz" />
+    <meta property="og:description" content="Lo que hoy sobró en buen estado, con descuento y cerca de ti. Mira qué es, reserva y recoge." />
+    <meta property="og:image" content="https://www.caserita.shop/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <style>
+      /* Lo primero que se ve, antes de que la app termine de bajar: verde con el nombre, no una hoja en blanco. */
+      #arranque {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #167a3c;
+        color: #fff7ea;
+        font: 800 2.25rem/1 Poppins, system-ui, sans-serif;
+        letter-spacing: -0.02em;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="arranque">caserita</div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

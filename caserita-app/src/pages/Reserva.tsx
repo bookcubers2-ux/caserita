@@ -1,62 +1,84 @@
-﻿import { useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { Check, Loader, MapPin, QrCode, Star, X } from 'lucide-react'
-import { useSondeo, useStore, useUsuario } from '../store'
+import { useState } from 'react'
+import { useLocation, useParams } from 'react-router-dom'
+import { Check, Download, Loader, MessageCircle, Navigation, PackageCheck, QrCode, Share2, Star, X } from 'lucide-react'
+import type { ReservaConBolsa } from '../types'
+import { WHATSAPP_CASERITA } from '../data/contacto'
+import { useSondeo, useStore } from '../store'
+import { useLugar } from '../lugar'
+import { enlaceWhatsApp } from '../lib/celular'
+import { compartir } from '../lib/compartir'
 import { explicarPedido } from '../lib/explicarPedido'
-import { plural } from '../lib/texto'
+import { textoDistancia } from '../lib/geo'
+import { horaCorta } from '../lib/horarios'
+import { esIphone, instalar, usePuedeInstalar, yaInstalada } from '../lib/instalar'
+import { comoLlegar, queLleva, textoRecojo } from '../lib/producto'
 import { useTitulo } from '../lib/useTitulo'
-import { etiquetaRecojo } from '../lib/horarios'
 import { ETIQUETA_ESTADO, hayQrPara, INTERVALO_SONDEO_MS } from '../services/pago'
-import ModalPagoQr from '../components/ModalPagoQr'
 import Calificar from '../components/Calificar'
-import { PedidoNoEncontrado } from './NoEncontrado'
-import { Button, CodigoBox, EcoBadge, EnlaceExterno, GhostButton, LinkButton, Skeleton } from '../components/ui'
+import Confirmar from '../components/Confirmar'
+import ModalPagoQr from '../components/ModalPagoQr'
+import { Button, Cabecera, CodigoBox, Enlace, EnlaceExterno, GhostButton, LinkButton, Skeleton, Vacio } from '../components/ui'
 
-export default function Reserva() {
-  const { id } = useParams()
-  const { reservaPorId, cargando, qrAutomatico } = useStore()
-  const usuario = useUsuario()
-  const [abrirPago, setAbrirPago] = useState(false)
-  const [abrirCalificar, setAbrirCalificar] = useState(false)
-  const reserva = id ? reservaPorId(id) : undefined
-
-  useTitulo(`${reserva ? explicarPedido(reserva).titulo : cargando ? 'Tu pedido' : 'Pedido no encontrado'} · Caserita`)
-
-  // Si el pago está en revisión, esta pantalla se entera sola cuando se acepte.
-  useSondeo(reserva?.estadoPago === 'verificando' || reserva?.estado === 'activa', INTERVALO_SONDEO_MS * 2)
-
-  if (cargando || (reserva && !reserva.bolsa)) {
-    return (
-      <div className="mx-auto max-w-md space-y-4 px-4 py-10">
-        <Skeleton className="mx-auto size-20 rounded-full" />
-        <Skeleton className="mx-auto h-6 w-40" />
-        <Skeleton className="h-40 rounded-3xl" />
+function Paso({ hecho, actual, titulo, children }: { hecho: boolean; actual?: boolean; titulo: string; children: React.ReactNode }) {
+  return (
+    <li className="relative flex gap-3 pb-5 last:pb-0">
+      <span aria-hidden className="absolute bottom-0 left-[0.6875rem] top-6 w-0.5 bg-border [li:last-child>&]:hidden" />
+      <span
+        className={`relative grid size-6 shrink-0 place-items-center rounded-full ${
+          hecho ? 'bg-brand text-primary-foreground' : actual ? 'border-2 border-ambar bg-ambar-soft' : 'border-2 border-border bg-card'
+        }`}
+      >
+        {hecho && <Check className="size-4" strokeWidth={3} aria-hidden />}
+      </span>
+      <div className="min-w-0">
+        <p className="text-base font-bold leading-6 text-ink">{titulo}</p>
+        <p className="text-sm text-muted-foreground">{children}</p>
       </div>
-    )
-  }
+    </li>
+  )
+}
 
-  if (!reserva || !reserva.bolsa) return <PedidoNoEncontrado />
+function Dato({ nombre, children }: { nombre: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-3">
+      <dt className="shrink-0 text-sm text-muted-foreground">{nombre}</dt>
+      <dd className="min-w-0 text-right text-sm font-bold text-ink">{children}</dd>
+    </div>
+  )
+}
 
-  const { bolsa } = reserva
+function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean }) {
+  const { qrAutomatico, cancelarReserva, marcarRecogida, mostrarToast } = useStore()
+  const { lugar, distanciaA } = useLugar()
+  const puedeInstalar = usePuedeInstalar()
+  const [pagando, setPagando] = useState(false)
+  const [calificando, setCalificando] = useState(false)
+  const [preguntando, setPreguntando] = useState<'cancelar' | 'recogido' | null>(null)
+
+  const bolsa = reserva.bolsa!
+  const { vendedor } = bolsa
   const { titulo, detalle } = explicarPedido(reserva)
   const pagado = reserva.estadoPago === 'pagado'
   const entregada = reserva.estado === 'entregada'
   const activa = reserva.estado === 'activa'
   const verificando = activa && reserva.estadoPago === 'verificando'
   const faltaPagar = activa && Boolean(reserva.pagarHasta)
-  const enPie = entregada || (activa && !faltaPagar)
+  const porRecoger = activa && !faltaPagar
+  const enPie = entregada || porRecoger
   const seCayo = reserva.estado === 'cancelada' || reserva.estado === 'vencida'
+  // El negocio lo entregó y nadie lo anotó: con esto igual puede calificarlo.
+  const puedeHaberRecogido = porRecoger || reserva.estado === 'sin_recoger'
+  const km = distanciaA(vendedor)
+
+  const cancelar = () => cancelarReserva(reserva.id).then(() => mostrarToast('Pedido cancelado. La comida volvió a la venta'))
+  const recogido = () => marcarRecogida(reserva.id).then(() => mostrarToast('¡Buen provecho! Ya puedes calificar al negocio'))
 
   return (
-    <div className="animate-rise mx-auto max-w-md space-y-6 px-4 pb-10 pt-10 lg:pt-14">
+    <div className="space-y-5">
       <div className="flex flex-col items-center text-center">
         <span
-          className={`animate-pop grid size-20 place-items-center rounded-full ${
-            verificando || faltaPagar
-              ? 'bg-ambar-soft text-ambar-ink'
-              : enPie
-                ? 'bg-brand text-primary-foreground'
-                : 'bg-surface text-muted-foreground'
+          className={`grid size-20 place-items-center rounded-full ${recien ? 'animate-pop' : ''} ${
+            verificando || faltaPagar ? 'bg-ambar-soft text-ambar-ink' : enPie ? 'bg-brand text-primary-foreground' : 'bg-surface text-muted-foreground'
           }`}
         >
           {verificando ? (
@@ -69,87 +91,192 @@ export default function Reserva() {
             <X className="size-10" strokeWidth={3} aria-hidden />
           )}
         </span>
-        <h1 className="mt-4 text-2xl font-extrabold text-ink">{titulo}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{detalle}</p>
+        <h2 className="mt-4 text-2xl font-extrabold text-ink">{titulo}</h2>
+        <p className="mt-1 text-base text-muted-foreground">{detalle}</p>
       </div>
 
-      {enPie && <CodigoBox codigo={reserva.codigo} />}
+      {porRecoger && <CodigoBox codigo={reserva.codigo} />}
 
-      <div className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-card">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-muted-foreground">Puesto</span>
-          <span className="min-w-0 truncate text-sm font-bold text-ink">{bolsa.vendedor.nombre}</span>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-muted-foreground">Qué</span>
-          <span className="min-w-0 truncate text-sm font-bold text-ink">{bolsa.titulo}</span>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-muted-foreground">Recojo</span>
-          <span className="text-sm font-bold text-ink">
-            {etiquetaRecojo(bolsa)} · {bolsa.distanciaKm} km
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-muted-foreground">Dónde</span>
-          <span className="min-w-0 text-right text-sm font-bold text-ink">{bolsa.vendedor.direccion}</span>
-        </div>
-        <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
-          <span className="text-sm text-muted-foreground">
-            {reserva.metodoPago === 'qr' ? 'Pago con QR' : 'Pago en efectivo al recoger'}
-          </span>
-          <span className={`text-sm font-extrabold ${pagado ? 'text-brand' : 'text-ink'}`}>
+      {faltaPagar && (
+        <Button full onClick={() => setPagando(true)}>
+          <QrCode className="size-5" aria-hidden /> Pagar Bs {reserva.total} con QR
+        </Button>
+      )}
+      {porRecoger && (
+        <EnlaceExterno href={comoLlegar(vendedor)} variant="brand">
+          <Navigation className="size-5" aria-hidden /> Cómo llegar
+        </EnlaceExterno>
+      )}
+      {entregada && (
+        <Button full onClick={() => setCalificando(true)}>
+          <Star className="size-5" aria-hidden />
+          {reserva.calificacion ? `Le diste ${reserva.calificacion.estrellas} de 5 · cambiar` : 'Calificar al negocio'}
+        </Button>
+      )}
+      {seCayo && bolsa.enVenta && bolsa.disponibles > 0 && (
+        <LinkButton to={`/bolsa/${bolsa.id}`} variant="brand">
+          Reservar otra vez
+        </LinkButton>
+      )}
+
+      {activa && (
+        <ol className="rounded-3xl border border-border bg-card p-5 shadow-suave">
+          <Paso hecho titulo="Reservado">
+            {queLleva(reserva.cantidad, bolsa.titulo)}
+          </Paso>
+          <Paso hecho={pagado} actual={!pagado} titulo={pagado ? 'Pagado con QR' : faltaPagar ? 'Falta pagar' : verificando ? 'Revisando tu pago' : 'Pagas al recoger'}>
+            {pagado
+              ? `Bs ${reserva.total}. No tienes que pagar nada en el negocio.`
+              : faltaPagar
+                ? `Bs ${reserva.total} con QR, hasta las ${horaCorta(reserva.pagarHasta!)}.`
+                : verificando
+                  ? 'Te avisamos aquí en cuanto lo confirmemos.'
+                  : `Bs ${reserva.total} en efectivo. Lleva el monto justo si puedes.`}
+          </Paso>
+          <Paso hecho={false} actual={porRecoger && pagado} titulo={textoRecojo(bolsa)}>
+            {vendedor.nombre}, {vendedor.direccion}
+          </Paso>
+        </ol>
+      )}
+
+      <dl className="divide-y divide-border rounded-3xl border border-border bg-card px-5 shadow-suave">
+        <Dato nombre="Negocio">
+          <Enlace to={`/negocio/${vendedor.id}`} className="text-brand-dark underline underline-offset-4">
+            {vendedor.nombre}
+          </Enlace>
+        </Dato>
+        <Dato nombre="Qué">{queLleva(reserva.cantidad, bolsa.titulo)}</Dato>
+        <Dato nombre="Cuándo">
+          {reserva.fecha} · {bolsa.recojoInicio}–{bolsa.recojoFin}
+        </Dato>
+        <Dato nombre="Dónde">
+          {vendedor.direccion}
+          {km !== null && <span className="block font-semibold text-ubicacion">{textoDistancia(km, !lugar?.exacto)}</span>}
+        </Dato>
+        {!porRecoger && <Dato nombre="Código">{reserva.codigo}</Dato>}
+        <Dato nombre={reserva.metodoPago === 'qr' ? 'Pago con QR' : 'Pago en efectivo'}>
+          <span className={pagado ? 'text-brand' : ''}>
             Bs {reserva.total}
             {(activa || entregada || pagado) && ` · ${ETIQUETA_ESTADO[reserva.estadoPago].toLowerCase()}`}
           </span>
+        </Dato>
+      </dl>
+
+      {preguntando === 'recogido' && (
+        <Confirmar
+          pregunta="¿Ya tienes tu comida? Márcalo solo si el negocio ya te la entregó."
+          si="Sí, ya la tengo"
+          no="Todavía no"
+          onSi={recogido}
+          onCerrar={() => setPreguntando(null)}
+        />
+      )}
+      {preguntando === 'cancelar' && (
+        <Confirmar
+          pregunta="¿Cancelar este pedido? La comida vuelve a la venta para otro vecino."
+          si="Sí, cancelar"
+          no="No, lo quiero"
+          onSi={cancelar}
+          onCerrar={() => setPreguntando(null)}
+        />
+      )}
+
+      {!preguntando && (
+        <div className="space-y-3">
+          {porRecoger && !pagado && !verificando && hayQrPara(reserva.total, qrAutomatico) && (
+            <GhostButton full onClick={() => setPagando(true)}>
+              <QrCode className="size-5" aria-hidden /> Prefiero pagar ahora con QR
+            </GhostButton>
+          )}
+          {verificando && (
+            <GhostButton full onClick={() => setPagando(true)}>
+              <Loader className="size-5 animate-spin" aria-hidden /> Ver cómo va el pago
+            </GhostButton>
+          )}
+          {puedeHaberRecogido && (
+            <GhostButton full onClick={() => setPreguntando('recogido')}>
+              <PackageCheck className="size-5" aria-hidden /> Ya lo recogí
+            </GhostButton>
+          )}
+          {WHATSAPP_CASERITA && (
+            <EnlaceExterno href={enlaceWhatsApp(WHATSAPP_CASERITA, `Hola, necesito ayuda con mi pedido ${reserva.codigo} de ${vendedor.nombre} en Caserita.`)}>
+              <MessageCircle className="size-5" aria-hidden /> Ayuda por WhatsApp
+            </EnlaceExterno>
+          )}
+          {activa && !pagado && (
+            <button
+              type="button"
+              onClick={() => setPreguntando('cancelar')}
+              className="tap mx-auto block min-h-12 px-4 text-base font-semibold text-destructive underline underline-offset-4"
+            >
+              Cancelar pedido
+            </button>
+          )}
         </div>
-        {pagado && reserva.referenciaPago && (
-          <p className="text-right font-mono text-xs text-muted-foreground">{reserva.referenciaPago}</p>
-        )}
-      </div>
+      )}
 
-      {enPie && <EcoBadge texto={`Llevas ${plural(usuario.comidasEsteMes, 'comida rescatada', 'comidas rescatadas')} este mes`} />}
-
-      <div className="space-y-3">
-        {faltaPagar && (
-          <Button full onClick={() => setAbrirPago(true)}>
-            <QrCode className="size-5" aria-hidden /> Pagar con QR ahora
-          </Button>
-        )}
-        {activa && !faltaPagar && (
-          <EnlaceExterno
-            href={`https://www.google.com/maps/dir/?api=1&destination=${bolsa.vendedor.lat},${bolsa.vendedor.lng}`}
-            variant="brand"
-          >
-            <MapPin className="size-5" aria-hidden /> Cómo llegar
-          </EnlaceExterno>
-        )}
-        {activa && !faltaPagar && !pagado && !verificando && hayQrPara(reserva.total, qrAutomatico) && (
-          <GhostButton full onClick={() => setAbrirPago(true)}>
-            <QrCode className="size-5" aria-hidden /> Prefiero pagar ahora con QR
+      {enPie && (recien || entregada) && (
+        <section className="space-y-3 rounded-3xl bg-brand-soft p-5">
+          <p className="text-base font-bold text-brand-dark">¿Conoces a alguien a quien le sirva?</p>
+          <p className="text-sm text-brand-dark">Mientras más vecinos reserven, más negocios publican lo que les sobra.</p>
+          <GhostButton full onClick={() => compartir('Rescaté comida del día con descuento en Caserita. Mira qué hay hoy:', '/')}>
+            <Share2 className="size-5" aria-hidden /> Compartir Caserita
           </GhostButton>
-        )}
-        {verificando && (
-          <GhostButton full onClick={() => setAbrirPago(true)}>
-            <Loader className="size-5 animate-spin" aria-hidden /> Ver estado del pago
-          </GhostButton>
-        )}
-        {entregada && (
-          <Button full onClick={() => setAbrirCalificar(true)}>
-            <Star className="size-5" aria-hidden />{' '}
-            {reserva.calificacion ? `Tu calificación: ${reserva.calificacion.estrellas}/5 · cambiar` : 'Calificar a la casera'}
-          </Button>
-        )}
-        {seCayo && bolsa.enVenta && bolsa.disponibles > 0 && (
-          <LinkButton to={`/bolsa/${bolsa.id}`} variant="brand">
-            Reservar otra vez
-          </LinkButton>
-        )}
-        <LinkButton to="/pedidos">Ver mis pedidos</LinkButton>
-      </div>
+          {!yaInstalada && puedeInstalar && (
+            <GhostButton full onClick={() => void instalar()}>
+              <Download className="size-5" aria-hidden /> Poner Caserita en mi celular
+            </GhostButton>
+          )}
+          {!yaInstalada && !puedeInstalar && esIphone && (
+            <p className="text-sm text-brand-dark">Para tener tu código a un toque: en Safari toca Compartir y luego «Agregar a inicio».</p>
+          )}
+        </section>
+      )}
 
-      {abrirPago && activa && <ModalPagoQr reserva={reserva} onCerrar={() => setAbrirPago(false)} />}
-      {abrirCalificar && <Calificar reserva={reserva} onCerrar={() => setAbrirCalificar(false)} />}
+      {pagando && activa && <ModalPagoQr reserva={reserva} onCerrar={() => setPagando(false)} />}
+      {calificando && <Calificar reserva={reserva} onCerrar={() => setCalificando(false)} />}
+    </div>
+  )
+}
+
+export default function Reserva() {
+  const { id } = useParams()
+  const recien = Boolean((useLocation().state as { recien?: boolean } | null)?.recien)
+  const { reservaPorId, cargando, errorRed, refrescar } = useStore()
+  const reserva = reservaPorId(id)
+
+  useTitulo(`${reserva ? explicarPedido(reserva).titulo : 'Tu pedido'} · Caserita`)
+  // Con el pedido en pie, esta pantalla se entera sola cuando entra el pago o el negocio lo entrega.
+  useSondeo(reserva?.estado === 'activa', INTERVALO_SONDEO_MS * 2)
+
+  return (
+    <div className="pagina max-w-xl space-y-4 pb-10 pt-3">
+      <Cabecera titulo="Tu pedido" volverA="/pedidos" />
+      {reserva?.bolsa ? (
+        <Pedido reserva={reserva} recien={recien} />
+      ) : cargando ? (
+        <div className="space-y-4">
+          <Skeleton className="mx-auto size-20 rounded-full" />
+          <Skeleton className="mx-auto h-7 w-44" />
+          <Skeleton className="h-44 rounded-3xl" />
+        </div>
+      ) : errorRed ? (
+        <Vacio titulo="No pudimos cargar tu pedido">
+          <p className="mt-1 text-sm text-muted-foreground">Parece que no hay señal. Tu pedido sigue en pie: revisa tu conexión y vuelve a intentar.</p>
+          <Button full className="mt-5" onClick={() => void refrescar()}>
+            Reintentar
+          </Button>
+        </Vacio>
+      ) : (
+        <Vacio titulo="No encontramos este pedido">
+          <p className="mt-1 text-sm text-muted-foreground">Cada pedido se ve solo en el celular y el navegador donde lo reservaste.</p>
+          <div className="mt-5">
+            <LinkButton to="/pedidos" variant="brand">
+              Ver mis pedidos
+            </LinkButton>
+          </div>
+        </Vacio>
+      )}
     </div>
   )
 }

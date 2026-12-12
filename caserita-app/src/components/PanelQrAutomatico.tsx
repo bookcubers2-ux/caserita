@@ -119,7 +119,7 @@ export default function PanelQrAutomatico({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-3xl border border-border bg-card p-5 shadow-card">
+      <div className="rounded-3xl border border-border bg-card p-5 shadow-suave">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-widest text-brand">Paga con QR</p>
@@ -165,7 +165,7 @@ export default function PanelQrAutomatico({
 
         {cobro?.prueba && (
           <p className="mt-4 rounded-xl bg-ambar-soft p-3 text-sm font-bold text-ambar-ink">
-            Modo de prueba: este QR no se puede pagar.
+            {api.modoDemo ? 'Demostración: este QR no cobra nada. En unos segundos se marca solo como pagado.' : 'Modo de prueba: este QR no se puede pagar.'}
           </p>
         )}
 

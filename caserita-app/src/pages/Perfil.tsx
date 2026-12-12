@@ -1,30 +1,41 @@
-﻿import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { ChevronRight, CircleHelp, LogOut, MapPin, Phone, RotateCcw, ScrollText, Store, UserRound } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronRight, CircleHelp, Download, Heart, ListChecks, MapPin, Phone, ScrollText, Share2, Store, UserRound } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { enlaceWhatsApp } from '../lib/celular'
-import { useStore, useUsuario } from '../store'
+import { compartir } from '../lib/compartir'
+import { alternarFavorito, useFavoritos } from '../lib/favoritos'
+import { esIphone, instalar, usePuedeInstalar, yaInstalada } from '../lib/instalar'
 import { useTitulo } from '../lib/useTitulo'
-import { modoDemo } from '../services/api'
+import { useLugar } from '../lugar'
+import { useStore, useUsuario } from '../store'
+import Hoja from '../components/Hoja'
 import Logotipo from '../components/Logotipo'
-import { Button, LinkButton, RoleSwitch } from '../components/ui'
+import { Button, Casillero, Enlace } from '../components/ui'
 
-const OPCION = 'tap flex w-full items-center gap-3 border-b border-border px-4 py-3.5 text-left last:border-b-0 hover:bg-surface'
+const OPCION = 'tap flex min-h-14 w-full items-center gap-3 border-b border-border px-4 text-left text-base font-semibold text-ink last:border-b-0 hover:bg-surface'
+
+function Opcion({ icono, children }: { icono: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <>
+      <span className="shrink-0 text-brand-dark">{icono}</span>
+      <span className="min-w-0 flex-1">{children}</span>
+      <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+    </>
+  )
+}
 
 export default function Perfil() {
-  const { rol, setRol, mostrarToast, reiniciarDemo, guardarUsuario, sesion, salirVendedor } = useStore()
+  const { mostrarToast, guardarUsuario, sesion } = useStore()
+  const { lugar, abrirSelector } = useLugar()
   const usuario = useUsuario()
-  const navigate = useNavigate()
+  const favoritos = useFavoritos()
+  const puedeInstalar = usePuedeInstalar()
   const [nombre, setNombre] = useState(usuario.nombre)
   const [telefono, setTelefono] = useState(usuario.telefono)
   const [guardando, setGuardando] = useState(false)
+  const [comoInstalar, setComoInstalar] = useState(false)
 
-  useTitulo('Mi perfil e impacto · Caserita', 'Tus datos para recoger, tu impacto acumulado y los ajustes de Caserita.')
-
-  const cambiarRol = (r: 'comprador' | 'vendedor') => {
-    setRol(r)
-    if (r === 'vendedor') navigate('/vendedor')
-  }
+  useTitulo('Mi perfil · Caserita', 'Tus datos para recoger, tus negocios favoritos y lo que llevas rescatado.')
 
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -42,47 +53,39 @@ export default function Perfil() {
   const sucio = nombre.trim() !== usuario.nombre || telefono.trim() !== usuario.telefono
 
   return (
-    <div className="animate-rise pagina space-y-6 px-4 pb-6 pt-5">
-      <h1 className="text-xl font-extrabold text-ink lg:text-3xl">Perfil</h1>
+    <div className="pagina space-y-6 pb-8 pt-5">
+      <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Perfil</h1>
 
-      <div className="lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8">
-        <div className="space-y-6 lg:rounded-3xl lg:border lg:border-border lg:bg-card lg:p-6 lg:shadow-card">
-          <form onSubmit={guardar} className="space-y-3">
+      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8 lg:space-y-0">
+        <div className="space-y-6">
+          <form onSubmit={guardar} className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-suave">
             <div className="flex items-center gap-4">
-              <span className="grid size-16 shrink-0 place-items-center rounded-full bg-brand text-xl font-extrabold text-primary-foreground">
+              <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand text-xl font-extrabold text-primary-foreground">
                 {(nombre || 'V').charAt(0).toUpperCase()}
               </span>
               <div className="min-w-0">
                 <p className="truncate text-lg font-bold text-ink">{nombre || 'Vecino de Caserita'}</p>
-                <p className="inline-flex items-center gap-1 text-sm text-muted-foreground">
-                  <MapPin className="size-4 text-ubicacion" aria-hidden /> {usuario.ciudad}
-                </p>
+                <p className="text-sm text-muted-foreground">Sin cuenta ni contraseña: tus pedidos viven en este celular.</p>
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Tu nombre y tu celular los ven la casera que te entrega y el equipo de Caserita.
-            </p>
-            <label className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4">
-              <UserRound className="size-5 shrink-0 text-brand-dark" aria-hidden />
-              <input
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value.slice(0, 60))}
-                placeholder="Tu nombre"
-                autoComplete="name"
-                className="min-h-12 w-full bg-transparent text-sm font-semibold text-ink placeholder:text-muted-foreground focus:outline-none"
-              />
-            </label>
-            <label className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4">
-              <Phone className="size-5 shrink-0 text-brand-dark" aria-hidden />
-              <input
-                value={telefono}
-                onChange={(e) => setTelefono(e.target.value.slice(0, 30))}
-                placeholder="Tu celular"
-                inputMode="tel"
-                autoComplete="tel"
-                className="min-h-12 w-full bg-transparent text-sm font-semibold text-ink placeholder:text-muted-foreground focus:outline-none"
-              />
-            </label>
+            <Casillero
+              icono={<UserRound className="size-5" aria-hidden />}
+              etiqueta="Tu nombre"
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value.slice(0, 60))}
+              placeholder="Tu nombre"
+              autoComplete="name"
+            />
+            <Casillero
+              icono={<Phone className="size-5" aria-hidden />}
+              etiqueta="Tu celular"
+              value={telefono}
+              onChange={(e) => setTelefono(e.target.value.slice(0, 30))}
+              placeholder="Tu celular"
+              inputMode="tel"
+              autoComplete="tel"
+            />
+            <p className="text-sm text-muted-foreground">Los ven el negocio que te entrega y el equipo de Caserita.</p>
             {sucio && (
               <Button full type="submit" disabled={guardando}>
                 {guardando ? 'Guardando…' : 'Guardar mis datos'}
@@ -90,87 +93,119 @@ export default function Perfil() {
             )}
           </form>
 
-          <RoleSwitch rol={rol} onChange={cambiarRol} />
-
-          {sesion && (
-            <div className="flex items-center gap-3 rounded-2xl bg-brand-soft p-4">
-              <Store className="size-5 shrink-0 text-brand-dark" aria-hidden />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold text-brand-dark">{sesion.vendedor.nombre}</p>
-                <p className="text-xs text-brand-dark">Sesión de casera abierta en este celular</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  salirVendedor()
-                  mostrarToast('Saliste de tu puesto')
-                }}
-                className="tap inline-flex items-center gap-1 text-xs font-bold text-brand-dark underline underline-offset-4"
-              >
-                <LogOut className="size-3.5" aria-hidden /> Salir
-              </button>
+          <section className="grid grid-cols-3 gap-2 rounded-3xl bg-brand-soft p-5 text-center">
+            <div>
+              <p className="text-2xl font-extrabold text-brand-dark">{usuario.comidasRescatadas}</p>
+              <p className="text-sm text-brand-dark">comidas rescatadas</p>
             </div>
-          )}
+            <div>
+              <p className="text-2xl font-extrabold text-brand-dark">Bs {usuario.bsAhorrados}</p>
+              <p className="text-sm text-brand-dark">ahorrados</p>
+            </div>
+            <div>
+              <p className="text-2xl font-extrabold text-brand-dark">{usuario.kgCO2Evitado.toLocaleString('es-BO')} kg</p>
+              <p className="text-sm text-brand-dark">de CO₂ evitado</p>
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-lg font-extrabold text-ink">Tus favoritos</h2>
+            {favoritos.length === 0 ? (
+              <p className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">
+                <Heart className="mt-0.5 size-5 shrink-0 text-rosa" aria-hidden />
+                Toca el corazón de un negocio que te guste y aquí lo encuentras rápido.
+              </p>
+            ) : (
+              <ul className="overflow-hidden rounded-3xl border border-border bg-card shadow-suave">
+                {favoritos.map((f) => (
+                  <li key={f.id} className="flex items-center border-b border-border last:border-b-0">
+                    <Enlace to={`/negocio/${f.id}`} className="tap flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 pl-4">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-soft text-base font-extrabold text-brand-dark">
+                        {f.nombre.charAt(0).toUpperCase()}
+                      </span>
+                      <span className="min-w-0">
+                        <b className="block truncate text-base text-ink">{f.nombre}</b>
+                        <span className="block truncate text-sm text-muted-foreground">{f.direccion}</span>
+                      </span>
+                    </Enlace>
+                    <button
+                      type="button"
+                      aria-label={`Quitar ${f.nombre} de tus favoritos`}
+                      onClick={() => alternarFavorito(f)}
+                      className="tap grid size-14 shrink-0 place-items-center"
+                    >
+                      <Heart className="size-5 fill-rosa text-rosa" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
 
-        <div className="mt-6 space-y-6 lg:mt-0">
-          <section className="rounded-2xl bg-brand-soft p-4 lg:p-6">
-            <h2 className="text-sm font-bold text-brand-dark lg:text-base">Tu impacto</h2>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-center lg:mt-5 lg:gap-6">
-              <div>
-                <p className="text-xl font-extrabold text-brand-dark lg:text-3xl">{usuario.comidasRescatadas}</p>
-                <p className="text-xs text-brand-dark">comidas rescatadas</p>
-              </div>
-              <div>
-                <p className="text-xl font-extrabold text-brand-dark lg:text-3xl">{usuario.kgCO2Evitado} kg</p>
-                <p className="text-xs text-brand-dark">CO₂ evitado</p>
-              </div>
-              <div>
-                <p className="text-xl font-extrabold text-brand-dark lg:text-3xl">Bs {usuario.bsAhorrados}</p>
-                <p className="text-xs text-brand-dark">ahorrados</p>
-              </div>
-            </div>
-          </section>
-
-          <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-            <Link to="/reglas" className={OPCION}>
-              <ScrollText className="size-5 shrink-0 text-brand-dark" aria-hidden />
-              <span className="min-w-0 flex-1 text-sm font-semibold text-ink">Reglas: pagos, recojo y devoluciones</span>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            </Link>
+        <div className="space-y-6">
+          <section className="overflow-hidden rounded-3xl border border-border bg-card shadow-suave">
+            <button type="button" onClick={abrirSelector} className={OPCION}>
+              <Opcion icono={<MapPin className="size-5" aria-hidden />}>
+                Dónde recoges
+                <span className="block truncate text-sm font-normal text-muted-foreground">{lugar ? lugar.nombre : 'Todavía no lo elegiste'}</span>
+              </Opcion>
+            </button>
+            <Enlace to="/como-funciona" className={OPCION}>
+              <Opcion icono={<ListChecks className="size-5" aria-hidden />}>Cómo funciona</Opcion>
+            </Enlace>
+            <Enlace to="/reglas" className={OPCION}>
+              <Opcion icono={<ScrollText className="size-5" aria-hidden />}>Reglas: pagos, recojo y devoluciones</Opcion>
+            </Enlace>
             {WHATSAPP_CASERITA && (
               <a href={enlaceWhatsApp(WHATSAPP_CASERITA, 'Hola, necesito ayuda con Caserita.')} target="_blank" rel="noreferrer" className={OPCION}>
-                <CircleHelp className="size-5 shrink-0 text-brand-dark" aria-hidden />
-                <span className="min-w-0 flex-1 text-sm font-semibold text-ink">Ayuda por WhatsApp</span>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <Opcion icono={<CircleHelp className="size-5" aria-hidden />}>Ayuda por WhatsApp</Opcion>
               </a>
+            )}
+            <button type="button" onClick={() => compartir('En Caserita hay comida del día con descuento en Santa Cruz. Mira qué hay hoy:', '/')} className={OPCION}>
+              <Opcion icono={<Share2 className="size-5" aria-hidden />}>Compartir Caserita</Opcion>
+            </button>
+            {!yaInstalada && (puedeInstalar || esIphone) && (
+              <button type="button" onClick={() => (puedeInstalar ? void instalar() : setComoInstalar(true))} className={OPCION}>
+                <Opcion icono={<Download className="size-5" aria-hidden />}>Poner Caserita en mi celular</Opcion>
+              </button>
             )}
           </section>
 
-          <div className="space-y-3 lg:max-w-sm">
-            <LinkButton to="/vendedor/pedidos">Soy casera: ver los pedidos de mi puesto</LinkButton>
-            <LinkButton to="/onboarding">Ver el tour de Caserita otra vez</LinkButton>
-            {modoDemo && (
-              <button
-                type="button"
-                onClick={() => {
-                  reiniciarDemo()
-                  mostrarToast('Datos de la demo reiniciados')
-                  navigate('/')
-                }}
-                className="tap inline-flex w-full items-center justify-center gap-2 rounded-[14px] border border-border bg-card px-5 py-3 text-sm font-semibold text-muted-foreground transition-transform hover:bg-surface active:scale-[0.98]"
-              >
-                <RotateCcw className="size-4" aria-hidden /> Reiniciar datos de la demo
-              </button>
-            )}
-          </div>
+          {/* La única puerta a la parte de los negocios: quien compra no necesita verla más que aquí. */}
+          <Enlace to={sesion ? '/vendedor/pedidos' : '/negocios'} className="tap flex min-h-14 items-center gap-3 rounded-2xl px-4 text-base text-muted-foreground hover:bg-surface">
+            <Store className="size-5 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1">
+              {sesion ? (
+                <>
+                  Ir a mi negocio: <b className="text-ink">{sesion.vendedor.nombre}</b>
+                </>
+              ) : (
+                <>
+                  ¿Tienes un negocio de comida? <b className="text-ink">Vende en Caserita</b>
+                </>
+              )}
+            </span>
+            <ChevronRight className="size-5 shrink-0" aria-hidden />
+          </Enlace>
 
           <div className="pt-2 text-center">
-            <Logotipo conSimbolo className="text-lg text-brand" />
-            <p className="mt-1 text-xs font-semibold text-muted-foreground">Comida buena, barata y sin desperdicio.</p>
+            <Logotipo conSimbolo className="text-xl text-brand" />
+            <p className="mt-1 text-sm font-semibold text-muted-foreground">Comida buena, barata y sin desperdicio.</p>
           </div>
         </div>
       </div>
+
+      {comoInstalar && (
+        <Hoja titulo="Caserita en tu iPhone" onCerrar={() => setComoInstalar(false)}>
+          <ol className="list-decimal space-y-3 pl-5 text-base text-ink">
+            <li>Abre esta página en Safari.</li>
+            <li>Toca el botón Compartir, el cuadrado con una flecha hacia arriba.</li>
+            <li>Elige «Agregar a inicio».</li>
+          </ol>
+          <p className="mt-4 text-sm text-muted-foreground">Queda con su ícono, como cualquier otra aplicación, y se abre a pantalla completa.</p>
+        </Hoja>
+      )}
     </div>
   )
 }

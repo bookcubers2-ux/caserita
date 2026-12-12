@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { manejar } from '../server/app.js'
+import { CABECERAS_IMAGEN, manejar } from '../server/app.js'
 
 /**
  * Única función de Vercel: recibe todo /api/* (ver vercel.json) y se lo pasa
@@ -68,6 +68,11 @@ async function atender(req: VercelRequest, res: VercelResponse) {
     },
     ...(await leerCuerpo(req)),
   })
+  if (r.imagen) {
+    for (const [nombre, valor] of Object.entries(CABECERAS_IMAGEN)) res.setHeader(nombre, valor)
+    res.setHeader('Content-Type', r.imagen.tipo)
+    return res.status(200).end(r.imagen.bytes)
+  }
   res.setHeader('Cache-Control', 'no-store')
   if (r.status === 204) return res.status(204).end()
   // Respuesta escrita a mano en UTF-8 por la misma razón.

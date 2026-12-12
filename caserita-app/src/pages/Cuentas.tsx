@@ -13,7 +13,7 @@ import { Button, EnlaceExterno } from '../components/ui'
 function PorDevolver({ d, onDevuelto }: { d: Devolucion; onDevuelto: () => Promise<unknown> }) {
   const [confirmando, setConfirmando] = useState(false)
   return (
-    <li className="space-y-4 rounded-3xl border-2 border-ambar bg-card p-5 shadow-card">
+    <li className="space-y-4 rounded-3xl border-2 border-ambar bg-card p-5 shadow-suave">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="truncate text-base font-extrabold text-ink">{d.nombre || 'Vecino sin nombre'}</h3>
@@ -53,7 +53,7 @@ function Tarjeta({ c, pct, onSaldar }: { c: CuentaCasera; pct: number; onSaldar:
   const ellaDebe = c.netoCentavos < 0
 
   return (
-    <li className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-card">
+    <li className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-suave">
       <h3 className="text-base font-extrabold text-ink">{c.nombre}</h3>
 
       {hay && (
@@ -134,7 +134,7 @@ function Tarjeta({ c, pct, onSaldar }: { c: CuentaCasera; pct: number; onSaldar:
 }
 
 export default function Cuentas() {
-  useTitulo('Cuentas · Caserita', 'Cuánto falta pagarle a cada casera y qué hay que devolver.')
+  useTitulo('Cuentas · Caserita', 'Cuánto falta pagarle a cada negocio y qué hay que devolver.')
   const equipo = useEquipo(api.getCuentas)
   const { datos, hacer } = equipo
 
@@ -158,10 +158,10 @@ export default function Cuentas() {
           )}
 
           <section className="space-y-3">
-            <h2 className="text-base font-bold text-ink">Con las caseras</h2>
+            <h2 className="text-base font-bold text-ink">Con los negocios</h2>
             {datos.cuentas.length === 0 ? (
               <p className="rounded-3xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-                No hay cuentas pendientes. Aparecen aquí cuando una casera entrega un pedido pagado.
+                No hay cuentas pendientes. Aparecen aquí cuando un negocio entrega un pedido pagado.
               </p>
             ) : (
               <ul className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">

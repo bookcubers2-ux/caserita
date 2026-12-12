@@ -1,34 +1,38 @@
-import { MapPinOff } from 'lucide-react'
+import { MapPinOff, RefreshCw } from 'lucide-react'
 import { useTitulo } from '../lib/useTitulo'
-import { LinkButton } from '../components/ui'
+import { Button, LinkButton } from '../components/ui'
 
-/** El enlace de un pedido, abierto en otro celular o en otro navegador. */
-export const PedidoNoEncontrado = () => (
-  <NoEncontrado titulo="No encontramos este pedido" texto="Cada pedido se ve solo en el celular y el navegador donde lo reservaste." />
-)
-
-export default function NoEncontrado({
-  titulo = 'Esta página no existe',
-  texto = 'El enlace que abriste no lleva a ninguna parte. Vuelve al inicio para ver qué hay hoy en Santa Cruz.',
-}: {
-  titulo?: string
-  texto?: string
-}) {
-  useTitulo(`${titulo} · Caserita`)
+export default function NoEncontrado() {
+  useTitulo('Esta página no existe · Caserita')
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
+    <div className="mx-auto flex min-h-[80dvh] max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
       <span className="grid size-20 place-items-center rounded-3xl bg-brand-soft text-brand-dark">
         <MapPinOff className="size-9" aria-hidden />
       </span>
-      <h1 className="text-2xl font-extrabold text-ink">{titulo}</h1>
-      <p className="text-sm text-muted-foreground">{texto}</p>
-      <div className="mt-2 w-full space-y-3">
+      <h1 className="text-2xl font-extrabold text-ink">Esta página no existe</h1>
+      <p className="text-base text-muted-foreground">El enlace que abriste no lleva a ninguna parte. Vuelve al inicio para ver qué hay hoy en Santa Cruz.</p>
+      <div className="mt-2 w-full">
         <LinkButton to="/" variant="brand">
           Ir al inicio
         </LinkButton>
-        <LinkButton to="/mapa">Ver el mapa</LinkButton>
       </div>
+    </div>
+  )
+}
+
+/** Lo que se ve si la app se rompe: mejor una salida clara que una pantalla en blanco. */
+export function AlgoFallo() {
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
+      <span className="grid size-20 place-items-center rounded-3xl bg-ambar-soft text-ambar-ink">
+        <RefreshCw className="size-9" aria-hidden />
+      </span>
+      <h1 className="text-2xl font-extrabold text-ink">Algo salió mal</h1>
+      <p className="text-base text-muted-foreground">No es tu culpa. Vuelve a abrir Caserita: tus pedidos siguen guardados.</p>
+      <Button full onClick={() => window.location.assign('/')}>
+        Volver a abrir
+      </Button>
     </div>
   )
 }

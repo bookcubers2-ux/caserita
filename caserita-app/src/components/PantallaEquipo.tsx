@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 import { KeyRound, RefreshCw } from 'lucide-react'
-import { BackButton, Button, Nota, Skeleton } from './ui'
+import { BackButton, Button, Enlace, Nota, Skeleton } from './ui'
 
 const PANTALLAS = [
   { to: '/cuentas', nombre: 'Cuentas' },
-  { to: '/caseras', nombre: 'Caseras' },
+  { to: '/caseras', nombre: 'Negocios' },
 ]
 
 function Entrada({ onEntrar, error }: { onEntrar: (clave: string) => void; error: string }) {
@@ -16,7 +15,7 @@ function Entrada({ onEntrar, error }: { onEntrar: (clave: string) => void; error
         e.preventDefault()
         if (clave.trim()) onEntrar(clave.trim())
       }}
-      className="mx-auto max-w-sm space-y-5 rounded-3xl border border-border bg-card p-6 shadow-card"
+      className="mx-auto max-w-sm space-y-5 rounded-3xl border border-border bg-card p-6 shadow-suave"
     >
       <div className="flex flex-col items-center text-center">
         <span className="grid size-14 place-items-center rounded-2xl bg-brand-soft text-brand-dark">
@@ -61,7 +60,7 @@ export default function PantallaEquipo({
 }) {
   const { clave, entrar, datos, error, cargar } = equipo
   return (
-    <div className="animate-rise pagina space-y-5 px-4 pb-10 pt-5">
+    <div className="pagina space-y-5 pb-10 pt-5">
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
         <BackButton to="/" />
         <h1 className="text-xl font-extrabold text-ink lg:text-3xl">{titulo}</h1>
@@ -83,7 +82,7 @@ export default function PantallaEquipo({
         <>
           <nav aria-label="Pantallas del equipo" className="flex gap-2">
             {PANTALLAS.map((p) => (
-              <Link
+              <Enlace
                 key={p.to}
                 to={p.to}
                 aria-current={p.to === ruta ? 'page' : undefined}
@@ -92,7 +91,7 @@ export default function PantallaEquipo({
                 }`}
               >
                 {p.nombre}
-              </Link>
+              </Enlace>
             ))}
           </nav>
           {error && <Nota>{error}</Nota>}

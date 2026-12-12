@@ -3,7 +3,7 @@
  * La app en modo dev lo usa cuando se arranca con VITE_API_URL=http://localhost:3001.
  */
 import { createServer } from 'node:http'
-import { manejar } from './app.js'
+import { CABECERAS_IMAGEN, manejar } from './app.js'
 
 const PUERTO = Number(process.env.PORT ?? 3001)
 
@@ -39,6 +39,7 @@ createServer(async (req, res) => {
     crudo,
   })
   if (r.status === 204) return res.writeHead(204).end()
+  if (r.imagen) return res.writeHead(200, { ...CABECERAS_IMAGEN, 'Content-Type': r.imagen.tipo }).end(r.imagen.bytes)
   res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify(r.cuerpo))
 }).listen(PUERTO, () => console.log(`API de Caserita en http://localhost:${PUERTO}/api/salud`))

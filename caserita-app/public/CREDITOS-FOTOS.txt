@@ -5,7 +5,9 @@ Las fotos del catálogo son de Wikimedia Commons, bajo CC BY-SA 4.0 salvo
 indicación contraria: se pueden reusar citando autor y licencia, y las obras
 derivadas se comparten con la misma licencia.
 
-Aquí se recortaron a 800x600 y se recomprimieron; por lo demás no se alteraron.
+Aquí se recortaron a 4:3 (800x600 o 720x540, acercando el encuadre a la comida) y se
+recomprimieron; por lo demás no se alteraron. La imagen que sale al compartir el enlace
+(og.jpg) usa tucumanas.jpg.
 
 pan.jpg
     obra    : Venta de Pan en la calle.jpg

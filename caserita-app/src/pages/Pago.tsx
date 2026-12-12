@@ -1,79 +1,65 @@
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '../store'
+import { cuandoRecoge, queLleva } from '../lib/producto'
 import { useTitulo } from '../lib/useTitulo'
-import { etiquetaRecojo } from '../lib/horarios'
 import PanelPagoQr from '../components/PanelPagoQr'
-import { PedidoNoEncontrado } from './NoEncontrado'
-import { BackButton, Skeleton } from '../components/ui'
+import { Button, Cabecera, LinkButton, Skeleton, Vacio } from '../components/ui'
 
 export default function Pago() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { reservaPorId, cargando } = useStore()
-  const reserva = id ? reservaPorId(id) : undefined
+  const { reservaPorId, cargando, errorRed, refrescar } = useStore()
+  const reserva = reservaPorId(id)
 
-  useTitulo(
-    reserva ? 'Pagar con QR · Caserita' : 'Pedido no encontrado · Caserita',
-    reserva ? 'Paga tu pedido con el QR de Caserita.' : undefined,
-  )
+  useTitulo('Pagar con QR · Caserita')
 
-  if (cargando || (reserva && !reserva.bolsa)) {
-    return (
-      <div className="pagina space-y-4 px-4 py-8">
-        <Skeleton className="h-72 rounded-3xl" />
-        <Skeleton className="h-12 rounded-2xl" />
-      </div>
-    )
-  }
+  // Se le pasó la hora, lo canceló o ya se entregó: la pantalla del pedido explica qué pasó.
+  if (reserva?.bolsa && reserva.estado !== 'activa') return <Navigate to={`/reserva/${reserva.id}`} replace />
 
-  if (!reserva || !reserva.bolsa) return <PedidoNoEncontrado />
-  // Se le pasó la hora, lo canceló o ya se entregó: la ficha del pedido explica qué pasó.
-  if (reserva.estado !== 'activa') return <Navigate to={`/reserva/${reserva.id}`} replace />
+  const alPedido = () => navigate(`/reserva/${id}`, { replace: true, viewTransition: true })
 
   return (
-    <div className="animate-rise pagina space-y-4 px-4 pb-10 pt-5">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-        <BackButton to="/pedidos" />
-        <h1 className="min-w-0 truncate text-xl font-extrabold text-ink lg:text-3xl">
-          Pagar con QR
-        </h1>
-      </div>
-
-      <div className="lg:grid lg:max-w-4xl lg:grid-cols-2 lg:items-start lg:gap-8">
-        <PanelPagoQr
-          reserva={reserva}
-          onPagado={() => navigate(`/reserva/${reserva.id}`)}
-          onPagarAlRecoger={() => navigate(`/reserva/${reserva.id}`)}
-        />
-
-        <div className="mt-4 space-y-3 rounded-2xl border border-border bg-card p-4 shadow-card lg:mt-0">
-          <h2 className="text-sm font-bold text-ink">Detalle de la reserva</h2>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm text-muted-foreground">Puesto</span>
-            <span className="min-w-0 truncate text-sm font-bold text-ink">
-              {reserva.bolsa.vendedor.nombre}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm text-muted-foreground">Recojo</span>
-            <span className="text-sm font-bold text-ink">
-              {etiquetaRecojo(reserva.bolsa)}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm text-muted-foreground">Dirección</span>
-            <span className="min-w-0 truncate text-sm font-bold text-ink">
-              {reserva.bolsa.vendedor.direccion}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
-            <span className="text-sm text-muted-foreground">Código de retiro</span>
-            <span className="font-mono text-sm font-extrabold tracking-widest text-brand-dark">
-              {reserva.codigo}
-            </span>
-          </div>
+    <div className="pagina space-y-4 pb-10 pt-3">
+      <Cabecera titulo="Pagar con QR" volverA="/pedidos" />
+      {reserva?.bolsa ? (
+        <div className="lg:grid lg:max-w-4xl lg:grid-cols-2 lg:items-start lg:gap-8">
+          <PanelPagoQr reserva={reserva} onPagado={alPedido} onPagarAlRecoger={alPedido} />
+          <dl className="mt-4 divide-y divide-border rounded-3xl border border-border bg-card px-5 shadow-suave lg:mt-0">
+            {[
+              ['Negocio', reserva.bolsa.vendedor.nombre],
+              ['Qué', queLleva(reserva.cantidad, reserva.bolsa.titulo)],
+              ['Cuándo', cuandoRecoge(reserva.bolsa)],
+              ['Dónde', reserva.bolsa.vendedor.direccion],
+            ].map(([nombre, valor]) => (
+              <div key={nombre} className="flex items-start justify-between gap-4 py-3">
+                <dt className="shrink-0 text-sm text-muted-foreground">{nombre}</dt>
+                <dd className="min-w-0 text-right text-sm font-bold text-ink">{valor}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
-      </div>
+      ) : cargando ? (
+        <div className="space-y-4">
+          <Skeleton className="h-72 rounded-3xl" />
+          <Skeleton className="h-12 rounded-2xl" />
+        </div>
+      ) : errorRed ? (
+        <Vacio titulo="No pudimos cargar tu pedido">
+          <p className="mt-1 text-sm text-muted-foreground">Parece que no hay señal. Revisa tu conexión y vuelve a intentar.</p>
+          <Button full className="mt-5" onClick={() => void refrescar()}>
+            Reintentar
+          </Button>
+        </Vacio>
+      ) : (
+        <Vacio titulo="No encontramos este pedido">
+          <p className="mt-1 text-sm text-muted-foreground">Cada pedido se ve solo en el celular y el navegador donde lo reservaste.</p>
+          <div className="mt-5">
+            <LinkButton to="/pedidos" variant="brand">
+              Ver mis pedidos
+            </LinkButton>
+          </div>
+        </Vacio>
+      )}
     </div>
   )
 }

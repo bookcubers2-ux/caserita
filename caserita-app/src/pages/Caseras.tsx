@@ -74,16 +74,16 @@ function Formulario({
   }
 
   return (
-    <form onSubmit={guardar} className="space-y-4 rounded-3xl border border-brand/40 bg-card p-5 shadow-card lg:max-w-xl">
-      <h2 className="text-base font-extrabold text-ink">{inicial ? `Corregir: ${inicial.nombre}` : 'Nueva casera'}</h2>
-      <Campo nombre="Nombre del puesto">
+    <form onSubmit={guardar} className="space-y-4 rounded-3xl border border-brand/40 bg-card p-5 shadow-suave lg:max-w-xl">
+      <h2 className="text-base font-extrabold text-ink">{inicial ? `Corregir: ${inicial.nombre}` : 'Nuevo negocio'}</h2>
+      <Campo nombre="Nombre del negocio">
         <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Ej. Pan de Doña Lidia" className={CASILLERO} />
       </Campo>
-      <Campo nombre="Qué tipo de puesto es">
-        <input value={tipo} onChange={(e) => setTipo(e.target.value)} maxLength={40} placeholder="Ej. Puesto de pan" className={CASILLERO} />
+      <Campo nombre="Qué tipo de negocio es">
+        <input value={tipo} onChange={(e) => setTipo(e.target.value)} maxLength={40} placeholder="Ej. Panadería, pollería, puesto de pan" className={CASILLERO} />
       </Campo>
       <Campo nombre="Dirección, para que el vecino la encuentre">
-        <input value={direccion} onChange={(e) => setDireccion(e.target.value)} maxLength={120} placeholder="Ej. Mercado La Ramada, pasillo 3, puesto 42" className={CASILLERO} />
+        <input value={direccion} onChange={(e) => setDireccion(e.target.value)} maxLength={120} placeholder="Ej. Av. Monseñor Rivero 245, o Mercado La Ramada, pasillo 3" className={CASILLERO} />
       </Campo>
       <Campo nombre="Su WhatsApp">
         <input value={telefono} onChange={(e) => setTelefono(e.target.value)} maxLength={30} inputMode="tel" placeholder="8 números" className={CASILLERO} />
@@ -94,10 +94,10 @@ function Formulario({
           <input value={ubicacion} onChange={(e) => setUbicacion(e.target.value)} placeholder="-17.7833, -63.1821" className={CASILLERO} />
         </Campo>
         <GhostButton full type="button" onClick={usarMiUbicacion} disabled={buscando}>
-          <MapPin className="size-5" aria-hidden /> {buscando ? 'Buscando…' : 'Estoy en el puesto: usar mi ubicación'}
+          <MapPin className="size-5" aria-hidden /> {buscando ? 'Buscando…' : 'Estoy en el negocio: usar mi ubicación'}
         </GhostButton>
         <p className="text-xs text-muted-foreground">
-          Si no estás ahí: en Google Maps deja el dedo sobre el puesto, copia los dos números que salen arriba y pégalos.{' '}
+          Si no estás ahí: en Google Maps deja el dedo sobre el negocio, copia los dos números que salen arriba y pégalos.{' '}
           {punto && (
             <a
               href={`https://www.google.com/maps?q=${punto.lat},${punto.lng}`}
@@ -134,12 +134,12 @@ function Tarjeta({
 }) {
   const [pregunta, setPregunta] = useState<'codigo' | 'pausa' | null>(null)
   const mensaje =
-    `Hola, ${c.nombre}. Este es el código de tu puesto en Caserita: ${c.codigo}\n\n` +
+    `Hola, ${c.nombre}. Este es el código de tu negocio en Caserita: ${c.codigo}\n\n` +
     `Entra aquí y escríbelo. En tu celular se pide una sola vez:\n${window.location.origin}/vendedor`
   const accion = 'tap min-h-11 px-1 text-sm font-semibold text-brand-dark underline underline-offset-4'
 
   return (
-    <li className={`space-y-4 rounded-3xl border border-border bg-card p-5 shadow-card ${c.activo ? '' : 'opacity-75'}`}>
+    <li className={`space-y-4 rounded-3xl border border-border bg-card p-5 shadow-suave ${c.activo ? '' : 'opacity-75'}`}>
       <div>
         <div className="flex items-start justify-between gap-3">
           <h3 className="min-w-0 text-base font-extrabold text-ink">{c.nombre}</h3>
@@ -176,7 +176,7 @@ function Tarjeta({
         <>
           <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3">
             <div>
-              <p className="text-xs text-muted-foreground">Código del puesto</p>
+              <p className="text-xs text-muted-foreground">Código del negocio</p>
               <p className="font-mono text-2xl font-extrabold tracking-widest text-brand-dark">{c.codigo}</p>
             </div>
             <Copiar texto={c.codigo} que="el código" />
@@ -214,7 +214,7 @@ function Tarjeta({
 
 /** Alta y cambios de las caseras. Solo para el equipo. */
 export default function Caseras() {
-  useTitulo('Caseras · Caserita', 'Agrega caseras, corrige sus datos y mándales su código.')
+  useTitulo('Negocios · Caserita', 'Agrega negocios, corrige sus datos y mándales su código.')
   const equipo = useEquipo(api.getCaseras)
   const { datos: caseras, hacer } = equipo
   /** El id de la que se está corrigiendo, o "nueva". */
@@ -225,7 +225,7 @@ export default function Caseras() {
   const enOrden = [...(caseras ?? [])].sort((a, b) => Number(b.id === nueva) - Number(a.id === nueva))
 
   return (
-    <PantallaEquipo titulo="Caseras" ruta="/caseras" equipo={equipo}>
+    <PantallaEquipo titulo="Negocios" ruta="/caseras" equipo={equipo}>
       {abierta === 'nueva' ? (
         <Formulario
           onGuardar={(datos) =>
@@ -236,7 +236,7 @@ export default function Caseras() {
       ) : (
         <div className="lg:max-w-xs">
           <Button full onClick={() => setAbierta('nueva')}>
-            <Plus className="size-5" aria-hidden /> Agregar una casera
+            <Plus className="size-5" aria-hidden /> Agregar un negocio
           </Button>
         </div>
       )}

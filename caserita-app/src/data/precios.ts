@@ -1,16 +1,16 @@
 /**
- * Precios con los que se puede publicar, en bolivianos enteros.
- * Son fijos porque cada uno tiene su propio QR con el monto ya puesto
- * (src/assets/qr). Para ampliar el rango hay que agregar también esos QR.
+ * Precios con los que se puede publicar, en bolivianos enteros. El tope sirve para un puesto
+ * y para un restaurante: el QR se crea con el monto exacto de cada pedido.
  */
 export const PRECIO_MIN = 8
-export const PRECIO_MAX = 20
-
-export const PRECIOS = Array.from({ length: PRECIO_MAX - PRECIO_MIN + 1 }, (_, i) => PRECIO_MIN + i)
+export const PRECIO_MAX = 100
 
 export const ERROR_PRECIO = `El precio tiene que ser un número entero entre Bs ${PRECIO_MIN} y Bs ${PRECIO_MAX}`
 
-export const precioValido = (precio: number) => PRECIOS.includes(precio)
+export const precioValido = (precio: number) => Number.isInteger(precio) && precio >= PRECIO_MIN && precio <= PRECIO_MAX
+
+/** Unidades de un mismo producto en un pedido: alcanza para una familia y deja para los demás. */
+export const MAX_POR_PEDIDO = 5
 
 /** Más que esto casi siempre es un cero de más. */
 const PRECIO_NORMAL_MAX = 300
@@ -21,7 +21,7 @@ export const precioNormalValido = (normal: number, precio: number) =>
   Number.isInteger(normal) && normal > precio && normal <= PRECIO_NORMAL_MAX
 
 /**
- * Cuánto más barato está, en porcentaje. El precio viejo es el que la casera dice que cobra
+ * Cuánto más barato está, en porcentaje. El precio viejo es el que el negocio dice que cobra
  * normalmente; si no lo dice, es igual al nuevo y da 0: no se muestra un descuento inventado.
  */
 export const descuento = (b: { precioViejo: number; precioNuevo: number }) =>
