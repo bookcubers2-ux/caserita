@@ -5,15 +5,24 @@
  *
  * Flujo que importa:
  *   1. el vecino reserva y elige QR;
- *   2. paga con el QR de Caserita y sube la captura del comprobante;
- *   3. la foto llega a Telegram con "Aceptar" y "Rechazar";
- *   4. al aceptar, la reserva queda pagada y aparece en el panel de la casera;
- *   5. la casera marca "Entregado" cuando el vecino recoge;
- *   6. el vecino califica a la casera.
+ *   2. con PagosYa configurado se crea un QR con el monto de su pedido y el banco
+ *      confirma el pago solo; sin PagosYa, paga con el QR fijo de ese precio y
+ *      sube la captura, que llega a Telegram con "Aceptar" y "Rechazar". Si no
+ *      paga en 15 minutos, la comida vuelve a la venta;
+ *   3. con el pago confirmado, el pedido aparece en el panel de la casera y a
+ *      Telegram llega un botón para avisarle por WhatsApp;
+ *   4. la casera marca "Entregado" cuando el vecino recoge. Si no tiene la comida
+ *      marca "No lo tengo" y al vecino se le devuelve todo;
+ *   5. el vecino califica a la casera.
  */
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { q, uno, type Fila } from './db.js'
+import { codigoNuevo, prepararEsquema } from './esquema.js'
 import { PLANTILLA_POR_CATEGORIA, UBICACION_USUARIO } from '../src/data/seed.js'
+import { COMISION_PCT, ERROR_PRECIO, ERROR_PRECIO_NORMAL, precioNormalValido, precioValido } from '../src/data/precios.js'
+import { celularDe, enlaceWhatsApp } from '../src/lib/celular.js'
+import { alcanzaParaQr, ERROR_HORARIO, inicioDelDia, leerHorario, MINUTOS_PARA_PAGAR } from '../src/lib/horarios.js'
+import * as pagosya from './pagosya.js'
 import * as tg from './telegram.js'
 
 // ------------------------------------------------------------------ tipos
@@ -25,6 +34,8 @@ export interface Peticion {
   query: URLSearchParams
   cabecera: (nombre: string) => string | undefined
   cuerpo: unknown
+  /** El cuerpo tal como llegó, para comprobar firmas. */
+  crudo?: string
 }
 
 export interface Respuesta {
@@ -73,28 +84,18 @@ function fechaCorta(ms: number): string {
   return new Date(ms).toLocaleDateString('es-BO', { timeZone: tz, day: 'numeric', month: 'short' })
 }
 
-function firmar(id: string): string {
-  return createHmac('sha256', SECRETO()).update(id).digest('base64url')
+const firmar = (texto: string) => createHmac('sha256', SECRETO()).update(texto).digest('base64url')
+
+function iguales(a: string, b: string): boolean {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)]
+  return x.length === y.length && timingSafeEqual(x, y)
 }
 
-function tokenVendedor(id: string): string {
-  return `${id}.${firmar(id)}`
-}
-
-function vendedorDesdeToken(token: string | undefined): string | null {
-  if (!token) return null
-  const i = token.indexOf('.')
-  if (i < 1) return null
-  const id = token.slice(0, i)
-  const firma = token.slice(i + 1)
-  const esperada = firmar(id)
-  if (firma.length !== esperada.length) return null
-  return timingSafeEqual(Buffer.from(firma), Buffer.from(esperada)) ? id : null
-}
+/** La firma incluye el código del puesto: al cambiarlo, los celulares que entraron con el anterior quedan afuera. */
+const tokenVendedor = (id: string, pin: string) => `${id}.${firmar(`${id}:${pin}`)}`
 
 function esAdmin(p: Peticion): boolean {
-  const clave = p.query.get('clave') ?? p.cabecera('x-caserita-clave')
-  return Boolean(clave) && clave === SECRETO()
+  return iguales(p.query.get('clave') ?? p.cabecera('x-caserita-clave') ?? '', SECRETO())
 }
 
 function cuerpoObj(p: Peticion): Record<string, unknown> {
@@ -120,25 +121,31 @@ interface FilaBolsa extends Fila {
   kg_co2: number
   sorpresa: boolean
   creada_en: number | string
+  cierra_en: number | string
+  quitada: boolean
   v_nombre: string
   v_tipo: string
   v_direccion: string
-  v_rating_base: number
+  v_telefono: string | null
+  v_activo: boolean
   v_lat: number
   v_lng: number
-  v_rating: number | null
+  v_rating: number | string | null
   v_opiniones: number | string
 }
 
 const SQL_BOLSAS = `
-  SELECT b.*, v.nombre AS v_nombre, v.tipo AS v_tipo, v.direccion AS v_direccion,
-         v.rating_base AS v_rating_base, v.lat AS v_lat, v.lng AS v_lng,
+  SELECT b.*, v.nombre AS v_nombre, v.tipo AS v_tipo, v.direccion AS v_direccion, v.telefono AS v_telefono,
+         v.activo AS v_activo, v.lat AS v_lat, v.lng AS v_lng,
          (SELECT ROUND(AVG(estrellas)::numeric, 1) FROM calificaciones c WHERE c.vendedor_id = v.id) AS v_rating,
          (SELECT COUNT(*) FROM calificaciones c WHERE c.vendedor_id = v.id) AS v_opiniones
   FROM bolsas b JOIN vendedores v ON v.id = b.vendedor_id`
 
+/** Se vende solo hasta que termina el recojo, si la casera no lo quitó y su puesto no está en pausa. Sigue la hora actual. */
+const EN_VENTA = 'NOT b.quitada AND v.activo AND b.cierra_en >'
+const seVende = (f: FilaBolsa) => !f.quitada && f.v_activo && Number(f.cierra_en) > Date.now()
+
 function armarBolsa(f: FilaBolsa, origen: [number, number]) {
-  const opiniones = Number(f.v_opiniones)
   return {
     id: f.id,
     vendedorId: f.vendedor_id,
@@ -149,6 +156,8 @@ function armarBolsa(f: FilaBolsa, origen: [number, number]) {
     precioNuevo: f.precio_nuevo,
     recojoInicio: f.recojo_inicio,
     recojoFin: f.recojo_fin,
+    cierraEn: Number(f.cierra_en),
+    enVenta: seVende(f),
     disponibles: f.disponibles,
     imagen: f.imagen,
     kgComida: f.kg_comida,
@@ -160,8 +169,8 @@ function armarBolsa(f: FilaBolsa, origen: [number, number]) {
       nombre: f.v_nombre,
       tipo: f.v_tipo,
       direccion: f.v_direccion,
-      rating: opiniones > 0 && f.v_rating != null ? Number(f.v_rating) : Number(f.v_rating_base),
-      opiniones,
+      rating: Number(f.v_rating ?? 0),
+      opiniones: Number(f.v_opiniones),
       lat: f.v_lat,
       lng: f.v_lng,
     },
@@ -179,42 +188,77 @@ interface FilaReserva extends Fila {
   metodo_pago: string
   estado_pago: string
   referencia_pago: string | null
-  tg_message_id: number | string | null
   nota: string | null
   creada_en: number | string
-  entregada_en: number | string | null
-  c_nombre?: string
-  c_telefono?: string
-  estrellas?: number | null
-  comentario?: string | null
+  actualizada_en: number | string
+  cancelada_por: string | null
+  liquidacion_id: string | null
+  c_nombre: string
+  c_telefono: string
+  b_cierra_en: number | string
+  estrellas: number | null
+  comentario: string | null
+  d_monto: number | null
+  d_hecha: boolean | null
 }
 
 const SQL_RESERVAS = `
-  SELECT r.*, cl.nombre AS c_nombre, cl.telefono AS c_telefono, ca.estrellas, ca.comentario
+  SELECT r.*, cl.nombre AS c_nombre, cl.telefono AS c_telefono, b.cierra_en AS b_cierra_en,
+         ca.estrellas, ca.comentario, d.monto AS d_monto, d.hecha AS d_hecha
   FROM reservas r
   JOIN clientes cl ON cl.id = r.cliente_id
-  LEFT JOIN calificaciones ca ON ca.reserva_id = r.id`
+  JOIN bolsas b ON b.id = r.bolsa_id
+  LEFT JOIN calificaciones ca ON ca.reserva_id = r.id
+  LEFT JOIN (
+    SELECT reserva_id, SUM(monto)::int AS monto, BOOL_AND(devuelta_en IS NOT NULL) AS hecha FROM devoluciones GROUP BY reserva_id
+  ) d ON d.reserva_id = r.id`
 
-async function armarReserva(r: FilaReserva, origen: [number, number], conCliente = false) {
-  const b = await uno<FilaBolsa>(`${SQL_BOLSAS} WHERE b.id = $1`, [r.bolsa_id])
-  return {
+const reservaPorId = (id: string) => uno<FilaReserva>(`${SQL_RESERVAS} WHERE r.id = $1`, [id])
+/** Todo pedido tiene su publicación: la base no deja borrarla. */
+const bolsaDe = async (r: FilaReserva) => (await uno<FilaBolsa>(`${SQL_BOLSAS} WHERE b.id = $1`, [r.bolsa_id]))!
+
+const PLAZO_PAGO_MS = MINUTOS_PARA_PAGAR * 60_000
+
+/** Reservó con QR y todavía no pagó. Si no lo hace a tiempo, se libera solo. */
+const esperaPago = (r: FilaReserva) =>
+  r.estado === 'activa' && r.metodo_pago === 'qr' && (r.estado_pago === 'pendiente' || r.estado_pago === 'rechazado')
+
+/** Hasta cuándo se puede abrir un QR para este pedido. */
+const limiteDePago = (r: FilaReserva) =>
+  r.metodo_pago === 'qr' ? Math.min(Number(r.actualizada_en) + PLAZO_PAGO_MS, Number(r.b_cierra_en)) : Number(r.b_cierra_en)
+
+const terminoElRecojo = (r: FilaReserva) => Number(r.b_cierra_en) <= Date.now()
+
+async function armarReservas(filas: FilaReserva[], origen: [number, number], conCliente = false) {
+  const bolsas = filas.length
+    ? await q<FilaBolsa>(`${SQL_BOLSAS} WHERE b.id = ANY($1::text[])`, [filas.map((r) => r.bolsa_id)])
+    : []
+  const porId = new Map(bolsas.map((b) => [b.id, armarBolsa(b, origen)]))
+  return filas.map((r) => ({
     id: r.id,
     bolsaId: r.bolsa_id,
     codigo: r.codigo,
-    estado: r.estado,
+    // "Sin recoger" no se guarda: es un pedido activo al que se le pasó la hora. La casera todavía puede entregarlo.
+    estado: r.estado === 'activa' && !esperaPago(r) && terminoElRecojo(r) ? 'sin_recoger' : r.estado,
+    canceladaPor: r.cancelada_por ?? undefined,
     fecha: fechaCorta(Number(r.creada_en)),
     creadaEn: Number(r.creada_en),
     total: r.total,
     metodoPago: r.metodo_pago,
     estadoPago: r.estado_pago,
+    pagarHasta: esperaPago(r) ? limiteDePago(r) : undefined,
     referenciaPago: r.referencia_pago ?? undefined,
+    devolucion: r.d_monto != null ? { monto: Number(r.d_monto), hecha: Boolean(r.d_hecha) } : undefined,
     nota: r.nota ?? undefined,
     calificacion:
       r.estrellas != null ? { estrellas: Number(r.estrellas), comentario: r.comentario ?? '' } : undefined,
-    cliente: conCliente ? { nombre: r.c_nombre ?? '', telefono: r.c_telefono ?? '' } : undefined,
-    bolsa: b ? armarBolsa(b, origen) : undefined,
-  }
+    cliente: conCliente ? { nombre: r.c_nombre, telefono: r.c_telefono } : undefined,
+    bolsa: porId.get(r.bolsa_id),
+  }))
 }
+
+const armarReserva = async (r: FilaReserva, origen: [number, number], conCliente = false) =>
+  (await armarReservas([r], origen, conCliente))[0]
 
 function origenDe(p: Peticion): [number, number] {
   const lat = Number(p.query.get('lat'))
@@ -228,7 +272,8 @@ async function clienteDe(p: Peticion, datos?: { nombre?: unknown; telefono?: unk
   const id = (p.cabecera('x-cliente-id') ?? '').trim()
   if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) throw new ErrorHttp(400, 'Falta identificar al cliente')
   const nombre = typeof datos?.nombre === 'string' ? datos.nombre.trim().slice(0, 60) : null
-  const telefono = typeof datos?.telefono === 'string' ? datos.telefono.trim().slice(0, 30) : null
+  // Uno de otro país se guarda como lo escribió: sirve para quien paga en efectivo.
+  const telefono = typeof datos?.telefono === 'string' ? (celularDe(datos.telefono) ?? datos.telefono.trim().slice(0, 30)) : null
   await q(
     `INSERT INTO clientes (id, nombre, telefono, creado_en) VALUES ($1, COALESCE($2,''), COALESCE($3,''), $4)
      ON CONFLICT (id) DO UPDATE SET
@@ -242,11 +287,11 @@ async function clienteDe(p: Peticion, datos?: { nombre?: unknown; telefono?: unk
 async function impacto(clienteId: string) {
   const f = await uno<{ n: number | string; mes: number | string; kg: number | string | null; bs: number | string | null }>(
     `SELECT COUNT(*) AS n,
-            COUNT(*) FILTER (WHERE to_timestamp(r.creada_en/1000) AT TIME ZONE 'America/La_Paz' >= date_trunc('month', now() AT TIME ZONE 'America/La_Paz')) AS mes,
+            COUNT(*) FILTER (WHERE to_timestamp(r.creada_en/1000) AT TIME ZONE 'America/La_Paz' >= date_trunc('month', to_timestamp($2::bigint/1000) AT TIME ZONE 'America/La_Paz')) AS mes,
             SUM(b.kg_co2) AS kg, SUM(b.precio_viejo - b.precio_nuevo) AS bs
      FROM reservas r JOIN bolsas b ON b.id = r.bolsa_id
-     WHERE r.cliente_id = $1 AND r.estado IN ('activa','entregada')`,
-    [clienteId],
+     WHERE r.cliente_id = $1 AND (r.estado = 'entregada' OR (r.estado = 'activa' AND b.cierra_en > $2::bigint))`,
+    [clienteId, Date.now()],
   )
   const c = await uno<{ nombre: string; telefono: string }>('SELECT nombre, telefono FROM clientes WHERE id = $1', [clienteId])
   return {
@@ -261,6 +306,69 @@ async function impacto(clienteId: string) {
   }
 }
 
+// ------------------------------------------------------- avisos a Telegram
+
+const textoPedido = (r: FilaReserva, b: FilaBolsa) =>
+  `Pedido: <code>${r.id}</code> · Código de retiro: <b>${r.codigo}</b>\n` +
+  `Puesto: <b>${tg.limpio(b.v_nombre)}</b>\n` +
+  `Producto: ${tg.limpio(b.titulo)}\n` +
+  `Total: <b>Bs ${r.total}</b> · ${r.metodo_pago === 'qr' ? 'QR' : 'Efectivo al recoger'}\n` +
+  `Cliente: ${tg.limpio(r.c_nombre) || 'sin nombre'}${r.c_telefono ? ` · ${tg.limpio(r.c_telefono)}` : ''}\n` +
+  `Recojo: ${b.recojo_inicio} a ${b.recojo_fin}\n` +
+  tg.hora(Number(r.creada_en))
+
+/** Abre WhatsApp con el mensaje ya escrito: el bot no puede hablarle a la casera, pero quien lo lee sí. */
+const botonCasera = (b: FilaBolsa, mensaje: string) => ({
+  text: '📲 Avisar a la casera',
+  url: enlaceWhatsApp(celularDe(b.v_telefono ?? ''), mensaje),
+})
+
+function botonesPedido(r: FilaReserva, b: FilaBolsa): tg.Botones {
+  const pagado = r.estado_pago === 'pagado'
+  const mensaje =
+    `Hola, ${b.v_nombre}. Tienes un pedido en Caserita.\n\n` +
+    `Código: ${r.codigo}\n` +
+    `Pedido: ${b.titulo}\n` +
+    `Recojo: de ${b.recojo_inicio} a ${b.recojo_fin}\n` +
+    `${pagado ? 'Ya está pagado, no le cobres.' : `Cóbrale Bs ${r.total} en efectivo.`}\n\n` +
+    `Míralo aquí: ${APP_URL()}/vendedor/pedidos`
+  const filas: tg.Botones['inline_keyboard'] = [[botonCasera(b, mensaje)]]
+  if (pagado) filas.push([{ text: '↩️ Devolver el dinero', callback_data: `dev_${r.id}` }])
+  return { inline_keyboard: filas }
+}
+
+const EN_EFECTIVO = '🧾 <b>PEDIDO EN EFECTIVO</b>'
+
+/** Un pedido que la casera tiene que guardar. */
+async function avisarPedido(titulo: string, id: string): Promise<void> {
+  const r = (await reservaPorId(id))!
+  const b = await bolsaDe(r)
+  const falta = celularDe(b.v_telefono ?? '') ? '' : `\n\nEsta casera no tiene WhatsApp guardado. Agrégalo en ${APP_URL()}/caseras`
+  await tg.enviarMensaje(`${titulo}\n\n${textoPedido(r, b)}${falta}`, botonesPedido(r, b))
+}
+
+const MOTIVO_DEVOLUCION: Record<string, string> = {
+  sin_comida: 'La casera no tenía la comida',
+  equipo: 'Lo decidió el equipo',
+  pago_de_mas: 'Entró un pago para un pedido que ya estaba pagado o cerrado',
+}
+
+/** Enlace para pedirle al vecino dónde devolverle. Null si no dejó un celular boliviano. */
+function escribirPorDevolucion(v: { nombre: string; telefono: string; codigo: string; monto: number }): string | null {
+  const celular = celularDe(v.telefono)
+  const mensaje = `Hola${v.nombre ? `, ${v.nombre}` : ''}. Te escribimos de Caserita por tu pedido ${v.codigo}. Te vamos a devolver Bs ${v.monto}: mándanos tu QR de cobro, por favor.`
+  return celular && enlaceWhatsApp(celular, mensaje)
+}
+
+/** La app anota lo que hay que devolver, pero la transferencia la hace una persona. */
+async function avisarDevolucion(r: FilaReserva, monto: number, porque: string): Promise<void> {
+  const url = escribirPorDevolucion({ nombre: r.c_nombre, telefono: r.c_telefono, codigo: r.codigo, monto })
+  await tg.enviarMensaje(
+    `⚠️ <b>HAY QUE DEVOLVER Bs ${monto}</b>\n\n${porque}.\n\n${textoPedido(r, await bolsaDe(r))}\n\nCuando hagas la transferencia, anótala en ${APP_URL()}/cuentas`,
+    url ? { inline_keyboard: [[{ text: '📲 Escribirle al vecino', url }]] } : undefined,
+  )
+}
+
 // ---------------------------------------------------------------- reservas
 
 async function reservaDelCliente(id: string, clienteId: string): Promise<FilaReserva> {
@@ -269,18 +377,16 @@ async function reservaDelCliente(id: string, clienteId: string): Promise<FilaRes
   return r
 }
 
-async function textoPedido(r: FilaReserva): Promise<string> {
-  const b = await uno<FilaBolsa>(`${SQL_BOLSAS} WHERE b.id = $1`, [r.bolsa_id])
-  return (
-    `Pedido: <code>${r.id}</code> · Código de retiro: <b>${r.codigo}</b>\n` +
-    `Puesto: <b>${b?.v_nombre ?? '?'}</b>\n` +
-    `Producto: ${b?.titulo ?? '?'}\n` +
-    `Total: <b>Bs ${r.total}</b> · ${r.metodo_pago === 'qr' ? 'QR' : 'Efectivo al recoger'}\n` +
-    `Cliente: ${r.c_nombre || 'sin nombre'} ${r.c_telefono ? '· ' + r.c_telefono : ''}\n` +
-    `Recojo: ${b?.recojo_inicio ?? ''} a ${b?.recojo_fin ?? ''}\n` +
-    `${tg.hora(Number(r.creada_en))}`
-  )
+/** Por qué un pedido ya no se puede cambiar. */
+function porQueCerro(estado: string): string {
+  if (estado === 'vencida') return 'Se acabó el tiempo para pagar este pedido y la comida volvió a la venta'
+  if (estado === 'entregada') return 'Este pedido ya se entregó'
+  return 'Este pedido está cancelado'
 }
+
+/** Pedidos sin pagar que un vecino puede tener a la vez: si aparta de más, deja a otros sin comida. */
+const MAXIMO_SIN_PAGAR = 3
+const FALTA_CELULAR = 'Para pagar con QR escribe tu celular de 8 números: es para devolverte el dinero si la casera no tiene tu pedido'
 
 async function crearReserva(p: Peticion): Promise<Respuesta> {
   const datos = cuerpoObj(p)
@@ -288,31 +394,47 @@ async function crearReserva(p: Peticion): Promise<Respuesta> {
   const metodo = datos.metodoPago === 'qr' ? 'qr' : 'efectivo'
   const nota = typeof datos.nota === 'string' ? datos.nota.trim().slice(0, 200) : null
   if (!bolsaId) throw new ErrorHttp(400, 'Falta bolsaId')
-  const clienteId = await clienteDe(p, datos)
-
-  const b = await uno<FilaBolsa>('SELECT * FROM bolsas WHERE id = $1', [bolsaId])
-  if (!b) throw new ErrorHttp(404, 'Bolsa no encontrada')
-
-  // Descontar stock de forma atómica: si dos vecinos reservan la última a la
-  // vez, solo una fila cambia y la otra persona recibe "agotada".
-  const bajada = await q('UPDATE bolsas SET disponibles = disponibles - 1 WHERE id = $1 AND disponibles > 0 RETURNING id', [bolsaId])
-  if (bajada.length === 0) throw new ErrorHttp(409, 'Se agotó mientras reservabas')
-
-  const ahora = Date.now()
-  const id = `r${ahora.toString(36)}${Math.random().toString(36).slice(2, 5)}`
-  await q(
-    `INSERT INTO reservas (id, bolsa_id, vendedor_id, cliente_id, codigo, estado, total, metodo_pago, estado_pago, nota, creada_en, actualizada_en)
-     VALUES ($1,$2,$3,$4,$5,'activa',$6,$7,'pendiente',$8,$9,$9)`,
-    [id, bolsaId, b.vendedor_id, clienteId, nuevoCodigo(), b.precio_nuevo, metodo, nota, ahora],
-  )
-  const r = await reservaDelCliente(id, clienteId)
-
-  if (metodo === 'efectivo') {
-    // Se avisa igual, para que sepamos que hay un pedido aunque no haya que verificar nada.
-    const mid = await tg.enviarMensaje(`🧾 <b>PEDIDO EN EFECTIVO</b>\n\n${await textoPedido(r)}`)
-    if (mid) await q('UPDATE reservas SET tg_message_id = $1 WHERE id = $2', [mid, id])
+  // Un celular vacío no borra el que ya teníamos guardado.
+  const clienteId = await clienteDe(p, { nombre: datos.nombre, telefono: datos.telefono || undefined })
+  if (metodo === 'qr') {
+    const c = await uno<{ telefono: string }>('SELECT telefono FROM clientes WHERE id = $1', [clienteId])
+    if (!celularDe(c?.telefono ?? '')) throw new ErrorHttp(400, FALTA_CELULAR)
   }
-  return ok(await armarReserva(r, origenDe(p)), 201)
+
+  // Antes de decir "agotado", que vuelva a la venta lo que otros no pagaron.
+  await liberarSinPagar()
+  const ahora = Date.now()
+  const b = await uno<FilaBolsa>(`${SQL_BOLSAS} WHERE b.id = $1`, [bolsaId])
+  if (!b) throw new ErrorHttp(404, 'Bolsa no encontrada')
+  if (!seVende(b)) throw new ErrorHttp(409, 'Esta comida ya no está a la venta')
+  if (metodo === 'qr' && !alcanzaParaQr(Number(b.cierra_en), ahora)) {
+    throw new ErrorHttp(409, 'Falta poco para que termine el recojo: elige efectivo y paga al llegar')
+  }
+  const abiertos = await uno<{ n: number | string }>(
+    `SELECT COUNT(*) AS n FROM reservas r JOIN bolsas b ON b.id = r.bolsa_id
+     WHERE r.cliente_id = $1 AND r.estado = 'activa' AND r.estado_pago IN ('pendiente','rechazado') AND b.cierra_en > $2`,
+    [clienteId, ahora],
+  )
+  if (Number(abiertos?.n) >= MAXIMO_SIN_PAGAR) {
+    throw new ErrorHttp(409, `Ya tienes ${MAXIMO_SIN_PAGAR} pedidos sin pagar. Recógelos o cancela alguno para reservar otro`)
+  }
+
+  const id = `r${ahora.toString(36)}${Math.random().toString(36).slice(2, 5)}`
+  // Descuenta y reserva en una sola sentencia: si dos vecinos piden la última a la vez, solo uno la encuentra.
+  const creada = await q(
+    `WITH baja AS (
+       UPDATE bolsas b SET disponibles = b.disponibles - 1 FROM vendedores v
+       WHERE b.id = $1 AND v.id = b.vendedor_id AND b.disponibles > 0 AND ${EN_VENTA} $2::bigint
+       RETURNING b.id, b.vendedor_id, b.precio_nuevo
+     )
+     INSERT INTO reservas (id, bolsa_id, vendedor_id, cliente_id, codigo, estado, total, metodo_pago, estado_pago, nota, creada_en, actualizada_en)
+     SELECT $3, id, vendedor_id, $4, $5, 'activa', precio_nuevo, $6, 'pendiente', $7, $2::bigint, $2::bigint FROM baja
+     RETURNING id`,
+    [bolsaId, ahora, id, clienteId, nuevoCodigo(), metodo, nota],
+  )
+  if (creada.length === 0) throw new ErrorHttp(409, 'Se agotó mientras reservabas')
+  if (metodo === 'efectivo') await avisarPedido(EN_EFECTIVO, id)
+  return ok(await armarReserva(await reservaDelCliente(id, clienteId), origenDe(p)), 201)
 }
 
 function decodificarImagen(dataUrl: unknown): { bytes: Uint8Array; mime: string; ext: string } {
@@ -329,7 +451,7 @@ function decodificarImagen(dataUrl: unknown): { bytes: Uint8Array; mime: string;
 async function subirComprobante(p: Peticion, id: string): Promise<Respuesta> {
   const clienteId = await clienteDe(p)
   const r = await reservaDelCliente(id, clienteId)
-  if (r.estado !== 'activa') throw new ErrorHttp(409, 'Esta reserva ya no está activa')
+  if (r.estado !== 'activa') throw new ErrorHttp(409, porQueCerro(r.estado))
   if (r.estado_pago === 'pagado') throw new ErrorHttp(409, 'Este pedido ya está pagado')
   const { bytes, mime, ext } = decodificarImagen(cuerpoObj(p).imagen)
 
@@ -345,14 +467,14 @@ async function subirComprobante(p: Peticion, id: string): Promise<Respuesta> {
     bytes,
     mime,
     `comprobante-${id}.${ext}`,
-    `📸 <b>COMPROBANTE DE PAGO</b>\n\n${await textoPedido(r)}`,
+    `📸 <b>COMPROBANTE DE PAGO</b>\n\n${textoPedido(r, await bolsaDe(r))}`,
     botones,
   )
   if (tg.telegramConfigurado() && !messageId) throw new ErrorHttp(502, `No pudimos enviar el comprobante; intenta de nuevo (${tg.ultimoError || 'sin detalle'})`)
 
   await q(
     `UPDATE reservas SET metodo_pago = 'qr', estado_pago = 'verificando', comprobante_file_id = $1,
-            tg_message_id = COALESCE($2, tg_message_id), actualizada_en = $3 WHERE id = $4`,
+            tg_message_id = COALESCE($2, tg_message_id), actualizada_en = $3 WHERE id = $4 AND estado_pago <> 'pagado'`,
     [fileId, messageId, Date.now(), id],
   )
   // Sin bot configurado (desarrollo local) el pago se acepta solo, para poder probar el flujo completo.
@@ -360,41 +482,97 @@ async function subirComprobante(p: Peticion, id: string): Promise<Respuesta> {
   return ok(await armarReserva(await reservaDelCliente(id, clienteId), origenDe(p)))
 }
 
-async function resolverPago(id: string, aceptar: boolean, referencia: string): Promise<FilaReserva | undefined> {
-  const r = await uno<FilaReserva>('SELECT * FROM reservas WHERE id = $1', [id])
-  if (!r) return undefined
-  if (aceptar) {
-    await q(
-      `UPDATE reservas SET estado_pago = 'pagado', referencia_pago = $1, actualizada_en = $2 WHERE id = $3`,
-      [referencia, Date.now(), id],
-    )
-  } else {
-    await q(`UPDATE reservas SET estado_pago = 'rechazado', actualizada_en = $1 WHERE id = $2`, [Date.now(), id])
-  }
-  return uno<FilaReserva>(`${SQL_RESERVAS} WHERE r.id = $1`, [id])
+/**
+ * Responde a mano si un pago entró. No toca uno ya confirmado: el banco pudo avisar antes que
+ * nosotros. Si entró para un pedido que ya se cerró, queda anotado para devolver.
+ */
+async function resolverPago(id: string, aceptar: boolean, referencia: string): Promise<{ r?: FilaReserva; cambio: boolean; devolver: boolean }> {
+  const [f] = await q<{ cambios: number; devolver: number }>(
+    `WITH pedido AS (
+       UPDATE reservas SET estado_pago = CASE WHEN $2::boolean THEN 'pagado' ELSE 'rechazado' END,
+              metodo_pago = CASE WHEN $2::boolean THEN 'qr' ELSE metodo_pago END,
+              referencia_pago = CASE WHEN $2::boolean THEN $3::text ELSE referencia_pago END, actualizada_en = $4::bigint
+       WHERE id = $1 AND estado_pago <> 'pagado' AND ($2::boolean OR metodo_pago = 'qr')
+       RETURNING id, estado, total
+     ), devolver AS (
+       INSERT INTO devoluciones (id, reserva_id, monto, motivo, creada_en)
+       SELECT 'd-' || id, id, total, 'pago_de_mas', $4::bigint FROM pedido WHERE $2::boolean AND estado IN ('cancelada','vencida')
+       ON CONFLICT (id) DO NOTHING RETURNING id
+     )
+     SELECT (SELECT COUNT(*) FROM pedido)::int AS cambios, (SELECT COUNT(*) FROM devolver)::int AS devolver`,
+    [id, aceptar, referencia, Date.now()],
+  )
+  return { r: await reservaPorId(id), cambio: Number(f?.cambios) > 0, devolver: Number(f?.devolver) > 0 }
 }
 
 async function pagarAlRecoger(p: Peticion, id: string): Promise<Respuesta> {
   const clienteId = await clienteDe(p)
+  await reservaDelCliente(id, clienteId)
+  await revisarPagoAbierto(id)
   const r = await reservaDelCliente(id, clienteId)
+  if (r.estado !== 'activa') throw new ErrorHttp(409, porQueCerro(r.estado))
   if (r.estado_pago === 'pagado') throw new ErrorHttp(409, 'Este pedido ya está pagado')
-  await q(`UPDATE reservas SET metodo_pago = 'efectivo', estado_pago = 'pendiente', actualizada_en = $1 WHERE id = $2`, [Date.now(), id])
-  if (!r.tg_message_id) {
-    const mid = await tg.enviarMensaje(`🧾 <b>PEDIDO EN EFECTIVO</b>\n\n${await textoPedido(r)}`)
-    if (mid) await q('UPDATE reservas SET tg_message_id = $1 WHERE id = $2', [mid, id])
-  }
+  const cambio = await q(
+    `UPDATE reservas SET metodo_pago = 'efectivo', estado_pago = 'pendiente', actualizada_en = $1
+     WHERE id = $2 AND estado = 'activa' AND metodo_pago = 'qr' AND estado_pago <> 'pagado' RETURNING id`,
+    [Date.now(), id],
+  )
+  if (cambio.length > 0) await avisarPedido(EN_EFECTIVO, id)
   return ok(await armarReserva(await reservaDelCliente(id, clienteId), origenDe(p)))
 }
 
 async function cancelarReserva(p: Peticion, id: string): Promise<Respuesta> {
   const clienteId = await clienteDe(p)
+  await reservaDelCliente(id, clienteId)
+  await revisarPagoAbierto(id)
   const r = await reservaDelCliente(id, clienteId)
-  if (r.estado !== 'activa') throw new ErrorHttp(409, 'Esta reserva ya no se puede cancelar')
-  if (r.estado_pago === 'pagado') throw new ErrorHttp(409, 'Ya está pagada: escríbenos por WhatsApp para devolverte el dinero')
-  await q(`UPDATE reservas SET estado = 'cancelada', actualizada_en = $1 WHERE id = $2`, [Date.now(), id])
-  await q('UPDATE bolsas SET disponibles = disponibles + 1 WHERE id = $1', [r.bolsa_id])
-  if (r.estado_pago === 'verificando') await tg.enviarMensaje(`↩️ El cliente canceló el pedido <code>${id}</code> antes de la verificación.`)
+  if (r.estado !== 'activa') throw new ErrorHttp(409, porQueCerro(r.estado))
+  if (r.estado_pago === 'pagado') throw new ErrorHttp(409, 'Ya está pagado: este pedido no se puede cancelar')
+  if (terminoElRecojo(r)) throw new ErrorHttp(409, 'El horario de recojo ya terminó')
+  // Se repiten las condiciones: el banco puede confirmar el pago justo en este momento.
+  const cancelada = await q(
+    `WITH pedido AS (
+       UPDATE reservas SET estado = 'cancelada', cancelada_por = 'vecino', actualizada_en = $1
+       WHERE id = $2 AND estado = 'activa' AND estado_pago <> 'pagado' RETURNING bolsa_id
+     )
+     UPDATE bolsas SET disponibles = disponibles + 1 WHERE id IN (SELECT bolsa_id FROM pedido) RETURNING id`,
+    [Date.now(), id],
+  )
+  if (cancelada.length === 0) throw new ErrorHttp(409, 'Esta reserva acaba de cambiar; vuelve a abrirla')
+  if (r.metodo_pago === 'efectivo') {
+    // La casera ya sabía de este pedido: hay que decirle que no lo prepare.
+    const b = await bolsaDe(r)
+    const mensaje = `Hola, ${b.v_nombre}. El pedido ${r.codigo} (${b.titulo}) se canceló: ya no lo guardes.`
+    await tg.enviarMensaje(`↩️ <b>EL VECINO CANCELÓ</b>\n\n${textoPedido(r, b)}`, { inline_keyboard: [[botonCasera(b, mensaje)]] })
+  } else if (r.estado_pago === 'verificando') {
+    await tg.enviarMensaje(`↩️ El cliente canceló el pedido <code>${id}</code> antes de la verificación.`)
+  }
   return { status: 204, cuerpo: undefined }
+}
+
+/**
+ * La casera no tiene la comida, o el equipo decide devolver. El pedido se cierra, no se le paga
+ * a ella y, si el vecino ya había pagado con QR, queda anotado que hay que devolverle todo.
+ * Cuando lo dice la casera, el producto también sale de la venta.
+ */
+async function cancelarYDevolver(id: string, quien: 'casera' | 'caserita'): Promise<{ cerrado: boolean; devolver: number }> {
+  const [f] = await q<{ cerrados: number; devolver: number }>(
+    `WITH pedido AS (
+       UPDATE reservas SET estado = 'cancelada', cancelada_por = $2::text, actualizada_en = $3::bigint
+       WHERE id = $1 AND (estado = 'activa' OR (estado = 'entregada' AND $2::text = 'caserita'))
+       RETURNING id, bolsa_id, total, metodo_pago, estado_pago
+     ), fuera AS (
+       UPDATE bolsas SET quitada = TRUE WHERE $2::text = 'casera' AND id IN (SELECT bolsa_id FROM pedido)
+     ), devolver AS (
+       INSERT INTO devoluciones (id, reserva_id, monto, motivo, creada_en)
+       SELECT 'd-' || id, id, total, CASE WHEN $2::text = 'casera' THEN 'sin_comida' ELSE 'equipo' END, $3::bigint FROM pedido
+       WHERE metodo_pago = 'qr' AND estado_pago = 'pagado'
+       ON CONFLICT (id) DO NOTHING RETURNING monto
+     )
+     SELECT (SELECT COUNT(*) FROM pedido)::int AS cerrados, (SELECT COALESCE(SUM(monto), 0) FROM devolver)::int AS devolver`,
+    [id, quien, Date.now()],
+  )
+  return { cerrado: Number(f?.cerrados) > 0, devolver: Number(f?.devolver) }
 }
 
 async function marcarEntregada(id: string): Promise<void> {
@@ -427,47 +605,99 @@ async function calificar(p: Peticion, id: string): Promise<Respuesta> {
 
 // --------------------------------------------------------------- vendedora
 
+const INTENTOS_MAXIMOS = 10
+const INTENTOS_MS = 15 * 60_000
+
 async function entrarVendedor(p: Peticion): Promise<Respuesta> {
   const pin = String(cuerpoObj(p).pin ?? '').trim()
-  if (!/^\d{4,8}$/.test(pin)) throw new ErrorHttp(400, 'El código del puesto tiene 4 números')
+  if (!/^\d{6}$/.test(pin)) throw new ErrorHttp(400, 'El código del puesto tiene 6 números')
+  // Se guarda una huella de la conexión, no su dirección: alcanza para contar los intentos.
+  const quien = firmar(`conexion:${p.cabecera('x-real-ip') ?? ''}`)
+  const ahora = Date.now()
+  await q('WITH viejos AS (DELETE FROM intentos WHERE creado_en <= $3) INSERT INTO intentos (quien, creado_en) VALUES ($1, $2)', [quien, ahora, ahora - INTENTOS_MS])
+  const intentos = await uno<{ n: number | string }>('SELECT COUNT(*) AS n FROM intentos WHERE quien = $1', [quien])
+  if (Number(intentos?.n) > INTENTOS_MAXIMOS) throw new ErrorHttp(429, 'Demasiados intentos. Espera 15 minutos y vuelve a probar')
   const v = await uno<{ id: string; nombre: string; tipo: string; direccion: string }>(
-    'SELECT id, nombre, tipo, direccion FROM vendedores WHERE pin = $1',
+    'SELECT id, nombre, tipo, direccion FROM vendedores WHERE pin = $1 AND activo',
     [pin],
   )
   if (!v) throw new ErrorHttp(401, 'Ese código no corresponde a ningún puesto')
-  return ok({ vendedor: v, token: tokenVendedor(v.id) })
+  await q('DELETE FROM intentos WHERE quien = $1', [quien])
+  return ok({ vendedor: v, token: tokenVendedor(v.id, pin) })
 }
 
-function vendedorDe(p: Peticion): string {
-  const id = vendedorDesdeToken(p.cabecera('x-vendedor-token'))
-  if (!id) throw new ErrorHttp(401, 'Entra con el código de tu puesto')
+async function vendedorDe(p: Peticion): Promise<string> {
+  const token = p.cabecera('x-vendedor-token') ?? ''
+  const id = token.split('.')[0]
+  const v = id ? await uno<{ pin: string }>('SELECT pin FROM vendedores WHERE id = $1 AND activo', [id]) : undefined
+  if (!v || !iguales(token, tokenVendedor(id, v.pin))) throw new ErrorHttp(401, 'Entra con el código de tu puesto')
   return id
 }
 
-async function publicacionesDe(vendedorId: string) {
-  const filas = await q<FilaBolsa & { vendidas: number | string }>(
-    `SELECT b.*, (SELECT COUNT(*) FROM reservas r WHERE r.bolsa_id = b.id AND r.estado IN ('activa','entregada')) AS vendidas
-     FROM bolsas b WHERE b.vendedor_id = $1 ORDER BY b.creada_en DESC`,
-    [vendedorId],
-  )
-  return filas.map((b) => ({
+type FilaPublicacion = FilaBolsa & { vendidas: number | string }
+
+const SQL_PUBLICACIONES = `
+  SELECT b.*, (SELECT COUNT(*) FROM reservas r WHERE r.bolsa_id = b.id AND r.estado IN ('activa','entregada')) AS vendidas
+  FROM bolsas b WHERE b.vendedor_id = $1 AND`
+
+function armarPublicacion(b: FilaPublicacion) {
+  return {
     id: b.id,
     bolsaId: b.id,
     categoria: b.categoria,
     cantidad: b.cantidad,
     precio: b.precio_nuevo,
+    precioNormal: b.precio_viejo > b.precio_nuevo ? b.precio_viejo : undefined,
     horario: `${b.recojo_inicio}-${b.recojo_fin}`,
     vendidas: Number(b.vendidas),
     titulo: b.titulo,
     descripcion: b.descripcion,
     imagen: b.imagen,
     sorpresa: Boolean(b.sorpresa),
-    estado: b.disponibles > 0 ? 'activa' : 'agotada',
-  }))
+    estado: b.quitada ? 'quitada' : Number(b.cierra_en) <= Date.now() ? 'cerrada' : b.disponibles > 0 ? 'activa' : 'agotada',
+  }
+}
+
+/** Lo que publicó hoy, y lo de anoche si todavía está abierto. */
+async function publicacionesDeHoy(vendedorId: string) {
+  const ahora = Date.now()
+  const filas = await q<FilaPublicacion>(
+    `${SQL_PUBLICACIONES} (b.creada_en >= $2 OR b.cierra_en > $3) ORDER BY b.creada_en DESC`,
+    [vendedorId, inicioDelDia(ahora), ahora],
+  )
+  return filas.map(armarPublicacion)
+}
+
+/**
+ * Lo que vendió otros días, sin repetir: cada día hay que publicar de nuevo y así no lo vuelve a escribir.
+ * Las que quedaron con cierra_en = creada_en son de muestra o de antes, con un precio normal inventado.
+ */
+async function publicacionesDeAntes(vendedorId: string) {
+  const ahora = Date.now()
+  const filas = await q<FilaPublicacion>(
+    `${SQL_PUBLICACIONES} b.creada_en < $2 AND b.cierra_en <= $3 AND b.cierra_en > b.creada_en ORDER BY b.creada_en DESC LIMIT 60`,
+    [vendedorId, inicioDelDia(ahora), ahora],
+  )
+  const vistos = new Set<string>()
+  return filas
+    .filter((b) => {
+      const titulo = b.titulo.toLowerCase()
+      return !vistos.has(titulo) && vistos.add(titulo)
+    })
+    .slice(0, 6)
+    .map(armarPublicacion)
+}
+
+/** La saca de la venta. Los pedidos que ya le hicieron siguen en pie. */
+async function quitarPublicacion(p: Peticion, id: string): Promise<Respuesta> {
+  const vendedorId = await vendedorDe(p)
+  const quitada = await q('UPDATE bolsas SET quitada = TRUE WHERE id = $1 AND vendedor_id = $2 RETURNING id', [id, vendedorId])
+  if (quitada.length === 0) throw new ErrorHttp(404, 'Publicación no encontrada')
+  return { status: 204, cuerpo: undefined }
 }
 
 async function crearPublicacion(p: Peticion): Promise<Respuesta> {
-  const vendedorId = vendedorDe(p)
+  const vendedorId = await vendedorDe(p)
   const d = cuerpoObj(p)
   const categoria = String(d.categoria ?? '')
   const plantilla = (PLANTILLA_POR_CATEGORIA as Record<string, { titulo: string; descripcion: string; imagen: string; kgComida: number; kgCO2: number }>)[categoria]
@@ -475,46 +705,113 @@ async function crearPublicacion(p: Peticion): Promise<Respuesta> {
   const cantidad = Number(d.cantidad)
   const precio = Number(d.precio)
   if (!Number.isFinite(cantidad) || cantidad < 1 || cantidad > 200) throw new ErrorHttp(400, 'Cantidad inválida')
-  if (!Number.isFinite(precio) || precio < 1 || precio > 500) throw new ErrorHttp(400, 'Precio inválido')
-  const [inicio, fin] = String(d.horario ?? '18:00-19:00').split(/\s*[-–]\s*/)
+  if (!precioValido(precio)) throw new ErrorHttp(400, ERROR_PRECIO)
+  const precioNormal = d.precioNormal == null ? precio : Number(d.precioNormal)
+  if (precioNormal !== precio && !precioNormalValido(precioNormal, precio)) throw new ErrorHttp(400, ERROR_PRECIO_NORMAL)
+  const ahora = Date.now()
+  const recojo = leerHorario(String(d.horario ?? ''), ahora)
+  if (!recojo) throw new ErrorHttp(400, ERROR_HORARIO)
   const sorpresa = Boolean(d.sorpresa)
   const titulo = (typeof d.titulo === 'string' && d.titulo.trim()) || plantilla.titulo
   const descripcion = sorpresa ? '' : (typeof d.descripcion === 'string' && d.descripcion.trim()) || plantilla.descripcion
   const imagen = typeof d.imagen === 'string' && d.imagen.startsWith('/img/') ? d.imagen : plantilla.imagen
-  const ahora = Date.now()
   const id = `b-${ahora.toString(36)}${Math.random().toString(36).slice(2, 5)}`
   await q(
-    `INSERT INTO bolsas (id, vendedor_id, titulo, descripcion, categoria, precio_viejo, precio_nuevo, recojo_inicio, recojo_fin,
+    `INSERT INTO bolsas (id, vendedor_id, titulo, descripcion, categoria, precio_viejo, precio_nuevo, recojo_inicio, recojo_fin, cierra_en,
                          cantidad, disponibles, imagen, kg_comida, kg_co2, sorpresa, creada_en)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$12,$13,$14,$15)`,
-    [id, vendedorId, titulo.slice(0, 80), descripcion.slice(0, 240), categoria, Math.round(precio * 2.6), Math.round(precio),
-      inicio ?? '18:00', fin ?? '19:00', Math.round(cantidad), imagen, plantilla.kgComida, plantilla.kgCO2, sorpresa, ahora],
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15,$16)`,
+    [id, vendedorId, titulo.slice(0, 80), descripcion.slice(0, 240), categoria, precioNormal, precio,
+      recojo.recojoInicio, recojo.recojoFin, recojo.cierraEn, Math.round(cantidad), imagen, plantilla.kgComida, plantilla.kgCO2, sorpresa, ahora],
   )
-  const pubs = await publicacionesDe(vendedorId)
+  const pubs = await publicacionesDeHoy(vendedorId)
   return ok(pubs.find((x) => x.id === id), 201)
 }
 
 async function pedidosVendedor(p: Peticion): Promise<Respuesta> {
-  const vendedorId = vendedorDe(p)
-  const desde = Date.now() - 3 * 86_400_000
-  const filas = await q<FilaReserva>(
-    `${SQL_RESERVAS} WHERE r.vendedor_id = $1 AND (r.estado = 'activa' OR r.actualizada_en > $2) ORDER BY r.creada_en DESC`,
-    [vendedorId, desde],
+  const vendedorId = await vendedorDe(p)
+  // Los que nunca se pagaron no se muestran: para la casera es como si no hubieran existido.
+  const filas = await leerAlDia(() =>
+    q<FilaReserva>(
+      `${SQL_RESERVAS} WHERE r.vendedor_id = $1 AND r.estado <> 'vencida' AND GREATEST(r.actualizada_en, b.cierra_en) > $2 ORDER BY r.creada_en DESC`,
+      [vendedorId, Date.now() - 3 * 86_400_000],
+    ),
   )
-  const salida = []
-  for (const f of filas) salida.push(await armarReserva(f, UBICACION_USUARIO, true))
-  return ok(salida)
+  return ok(await armarReservas(filas, UBICACION_USUARIO, true))
+}
+
+/** La casera ya no tiene lo que le pidieron: se cierra el pedido y, si estaba pagado, se devuelve todo. */
+async function rechazarVendedor(p: Peticion, id: string): Promise<Respuesta> {
+  const vendedorId = await vendedorDe(p)
+  const leer = () => uno<FilaReserva>(`${SQL_RESERVAS} WHERE r.id = $1 AND r.vendedor_id = $2`, [id, vendedorId])
+  if (!(await leer())) throw new ErrorHttp(404, 'Pedido no encontrado')
+  // Puede que el vecino acabe de pagar: si no se mira antes, quedaría sin devolución anotada.
+  await revisarPagoAbierto(id)
+  const { cerrado, devolver } = await cancelarYDevolver(id, 'casera')
+  if (!cerrado) throw new ErrorHttp(409, 'Este pedido ya fue cerrado')
+  const r = (await leer())!
+  if (devolver > 0) await avisarDevolucion(r, devolver, MOTIVO_DEVOLUCION.sin_comida)
+  else {
+    const b = await bolsaDe(r)
+    const celular = celularDe(r.c_telefono)
+    const mensaje = `Hola${r.c_nombre ? `, ${r.c_nombre}` : ''}. Te escribimos de Caserita: la casera ya no tiene tu pedido ${r.codigo} (${b.titulo}), así que no hace falta que vayas. No te cobramos nada. Disculpa la molestia.`
+    await tg.enviarMensaje(
+      `🚫 <b>LA CASERA NO TIENE EL PEDIDO</b>\n\n${textoPedido(r, b)}\n\nNo hay nada que devolver, pero conviene avisarle al vecino para que no vaya.`,
+      celular ? { inline_keyboard: [[{ text: '📲 Avisar al vecino', url: enlaceWhatsApp(celular, mensaje) }]] } : undefined,
+    )
+  }
+  return ok(await armarReserva(r, UBICACION_USUARIO, true))
 }
 
 async function entregarVendedor(p: Peticion, id: string): Promise<Respuesta> {
-  const vendedorId = vendedorDe(p)
-  const r = await uno<FilaReserva>('SELECT * FROM reservas WHERE id = $1 AND vendedor_id = $2', [id, vendedorId])
+  const vendedorId = await vendedorDe(p)
+  const leer = () => uno<FilaReserva>(`${SQL_RESERVAS} WHERE r.id = $1 AND r.vendedor_id = $2`, [id, vendedorId])
+  const r = await leer()
   if (!r) throw new ErrorHttp(404, 'Pedido no encontrado')
   if (r.estado !== 'activa') throw new ErrorHttp(409, 'Este pedido ya fue cerrado')
-  await marcarEntregada(id)
-  await tg.enviarMensaje(`📦 <b>ENTREGADO</b> por la casera · pedido <code>${id}</code> · código ${r.codigo} · Bs ${r.total}`)
-  const f = await uno<FilaReserva>(`${SQL_RESERVAS} WHERE r.id = $1`, [id])
-  return ok(await armarReserva(f!, UBICACION_USUARIO, true))
+  if (r.estado_pago === 'pagado') {
+    await marcarEntregada(id)
+    await tg.enviarMensaje(avisoEntregado(r))
+  } else await entregarSinConfirmar(r, r.metodo_pago === 'efectivo' || cuerpoObj(p).enEfectivo)
+  return ok(await armarReserva((await leer())!, UBICACION_USUARIO, true))
+}
+
+const avisoEntregado = (r: FilaReserva) =>
+  `📦 <b>ENTREGADO</b> por la casera · pedido <code>${r.id}</code> · código ${r.codigo} · Bs ${r.total}`
+
+/**
+ * Entrega un pedido que el banco no dio por pagado. Si era con QR, solo la casera sabe
+ * si al final le pagaron en efectivo: si dice que sí, es una venta en efectivo; si dice
+ * que pagó con QR, se entrega igual y queda en revisión hasta que alguien mire la cuenta.
+ */
+async function entregarSinConfirmar(r: FilaReserva, enEfectivo: unknown): Promise<void> {
+  if (typeof enEfectivo !== 'boolean') throw new ErrorHttp(409, 'El banco no confirma este pago. Toca Entregado otra vez y dinos si te pagó en efectivo')
+  await revisarPagoAbierto(r.id)
+  const ahora = Date.now()
+  // Todo en una sentencia que exige "sin pagar": el banco puede confirmar justo en este momento.
+  const cerrado = await q(
+    `UPDATE reservas SET estado = 'entregada', entregada_en = $1::bigint, actualizada_en = $1::bigint,
+            metodo_pago = CASE WHEN $3::boolean THEN 'efectivo' ELSE metodo_pago END,
+            estado_pago = CASE WHEN $3::boolean THEN 'pagado' ELSE 'verificando' END,
+            referencia_pago = CASE WHEN $3::boolean THEN 'EFECTIVO' ELSE referencia_pago END
+     WHERE id = $2 AND estado = 'activa' AND estado_pago <> 'pagado' RETURNING id`,
+    [ahora, r.id, enEfectivo],
+  )
+  if (cerrado.length === 0) {
+    const x = await uno<FilaReserva>('SELECT * FROM reservas WHERE id = $1', [r.id])
+    if (x?.estado !== 'activa') throw new ErrorHttp(409, 'Este pedido ya fue cerrado')
+    // Resultó pagado con QR. Si además cobró en efectivo, el vecino sigue ahí: es el momento de devolverle.
+    if (enEfectivo) throw new ErrorHttp(409, `El banco acaba de confirmar su pago con QR. Devuélvele los Bs ${r.total} en efectivo y toca Entregado`)
+    await marcarEntregada(r.id)
+  }
+  if (cerrado.length === 0 || enEfectivo || r.estado_pago === 'verificando') {
+    // Con comprobante subido ya hay un mensaje con botones esperando respuesta.
+    await tg.enviarMensaje(avisoEntregado(r) + (enEfectivo ? ' · cobró en efectivo' : ''))
+    return
+  }
+  await tg.enviarMensaje(
+    `⚠️ <b>ENTREGADO SIN PAGO CONFIRMADO</b>\n\n${textoPedido(r, await bolsaDe(r))}\n\nLa casera dice que el vecino pagó con QR, pero el banco no lo confirma. Mira en tu cuenta si entraron los Bs ${r.total}.`,
+    { inline_keyboard: [[{ text: '✅ Sí entró', callback_data: `ok_${r.id}` }, { text: '❌ No entró', callback_data: `no_${r.id}` }]] },
+  )
 }
 
 async function opiniones(vendedorId: string): Promise<Respuesta> {
@@ -532,6 +829,343 @@ async function opiniones(vendedorId: string): Promise<Respuesta> {
       nombre: f.nombre ? f.nombre.split(' ')[0] : 'Vecino',
     })),
   )
+}
+
+// --------------------------------------------------- cobro automático por QR
+
+interface FilaCobro extends Fila {
+  id: string
+  reserva_id: string
+  intento: number
+  monto: number
+  /** creando → pendiente → (procesando) → pagado, o cerrado si venció. Uno cerrado todavía puede pasar a pagado. */
+  estado: 'creando' | 'pendiente' | 'procesando' | 'pagado' | 'cerrado'
+  checkout_id: string | null
+  qr: string | null
+  vence_en: number | string | null
+  creado_en: number | string
+}
+
+/** PagosYa acepta 60 consultas por minuto en total; cada cobro pregunta como mucho cada 15 segundos. */
+const ESPERA_CONSULTA_MS = 15_000
+/** Si el banco deja un pago "procesando" más que esto, el vecino puede intentar de nuevo. */
+const ESPERA_BANCO_MS = 15 * 60_000
+/** Un pago hecho en el último segundo puede aparecer cuando el QR ya venció: se sigue preguntando un rato. */
+const GRACIA_VENCIDO_MS = 10 * 60_000
+/** Más viejo que esto ya no se pregunta; si el banco avisa, se atiende igual. */
+const MAXIMO_ABIERTO_MS = 24 * 3_600_000
+
+const cobroAbierto = (c: FilaCobro) => c.estado === 'creando' || c.estado === 'pendiente' || c.estado === 'procesando'
+/** Segundos enteros que le quedan. Todos preguntan aquí, para que "vencido" signifique lo mismo en cada parte. */
+const segundosDe = (c: FilaCobro) =>
+  Math.floor((Number(c.vence_en ?? Number(c.creado_en) + pagosya.MINUTOS_QR * 60_000) - Date.now()) / 1000)
+const cobroPorId = (id: string) => uno<FilaCobro>('SELECT * FROM cobros WHERE id = $1', [id])
+const ultimoCobro = (reservaId: string) =>
+  uno<FilaCobro>('SELECT * FROM cobros WHERE reserva_id = $1 ORDER BY intento DESC LIMIT 1', [reservaId])
+
+/**
+ * Da por pagado un cobro y su pedido en una sola sentencia: aunque el aviso del
+ * banco llegue repetido, o a la vez que una consulta, solo cuenta una vez.
+ */
+async function confirmarCobro(c: FilaCobro): Promise<void> {
+  const [f] = await q<{ nuevos: number; aplicados: number }>(
+    `WITH cobro AS (
+       UPDATE cobros SET estado = 'pagado', qr = NULL WHERE id = $1 AND estado <> 'pagado' RETURNING id, reserva_id, monto
+     ), pedido AS (
+       UPDATE reservas SET metodo_pago = 'qr', estado_pago = 'pagado', referencia_pago = $2, actualizada_en = $3::bigint
+       WHERE id IN (SELECT reserva_id FROM cobro) AND estado IN ('activa','entregada') AND estado_pago <> 'pagado'
+       RETURNING id
+     ), devolver AS (
+       INSERT INTO devoluciones (id, reserva_id, monto, motivo, creada_en)
+       SELECT 'd-' || id, reserva_id, monto, 'pago_de_mas', $3::bigint FROM cobro WHERE NOT EXISTS (SELECT 1 FROM pedido)
+       ON CONFLICT (id) DO NOTHING
+     )
+     SELECT (SELECT COUNT(*) FROM cobro)::int AS nuevos, (SELECT COUNT(*) FROM pedido)::int AS aplicados`,
+    [c.id, `PAGOSYA-${c.id}`, Date.now()],
+  )
+  if (!f || Number(f.nuevos) === 0) return
+  const r = (await reservaPorId(c.reserva_id))!
+  if (Number(f.aplicados) === 0) {
+    await avisarDevolucion(r, c.monto, `${MOTIVO_DEVOLUCION.pago_de_mas}. Referencia: <code>${c.id}</code>`)
+  } else if (r.estado === 'activa') {
+    await avisarPedido('✅ <b>PAGO CONFIRMADO POR EL BANCO</b>', r.id)
+  } else {
+    await tg.enviarMensaje(`✅ <b>PAGO CONFIRMADO POR EL BANCO</b>\n\n${textoPedido(r, await bolsaDe(r))}\n\nYa estaba entregado: no hay que hacer nada.`)
+  }
+}
+
+/** Pregunta al banco, por PagosYa, en qué quedó un cobro y lo guarda. Devuelve cómo quedó. */
+async function revisarCobro(c: FilaCobro, aunqueSeaReciente = false): Promise<FilaCobro> {
+  if (!c.checkout_id || c.estado === 'pagado') return c
+  if (!aunqueSeaReciente) {
+    const turno = await q('UPDATE cobros SET consultado_en = $1 WHERE id = $2 AND consultado_en < $3 RETURNING id', [
+      Date.now(), c.id, Date.now() - ESPERA_CONSULTA_MS,
+    ])
+    if (turno.length === 0) return c
+  }
+  const s = await pagosya.consultar(c.checkout_id)
+  if (s.estado === 'pagado') {
+    if ((s.monto !== undefined && s.monto !== c.monto) || (s.orderId !== undefined && s.orderId !== c.id)) {
+      console.error('[pagosya] el pago no coincide con el cobro', c.id, s)
+      const cerrado = await q(`UPDATE cobros SET estado = 'cerrado', qr = NULL WHERE id = $1 AND estado NOT IN ('pagado','cerrado') RETURNING id`, [c.id])
+      if (cerrado.length > 0) {
+        await tg.enviarMensaje(
+          `⚠️ <b>PAGO QUE NO COINCIDE</b>\n\nCobro <code>${c.id}</code> por Bs ${c.monto}. PagosYa informa Bs ${s.monto ?? '?'}. No se dio por pagado: revísalo en tu banco.`,
+        )
+      }
+      return (await cobroPorId(c.id)) ?? c
+    }
+    await confirmarCobro(c)
+  } else if (s.estado === 'cerrado') {
+    await q(`UPDATE cobros SET estado = 'cerrado', qr = NULL WHERE id = $1 AND estado <> 'pagado'`, [c.id])
+  } else if (s.estado === 'procesando') {
+    await q(`UPDATE cobros SET estado = 'procesando' WHERE id = $1 AND estado IN ('creando','pendiente')`, [c.id])
+  }
+  return (await cobroPorId(c.id)) ?? c
+}
+
+/**
+ * Pregunta al banco por los QR sin confirmar de estos pedidos. Devuelve true si alguno
+ * resultó pagado. Si PagosYa no contesta se sigue con lo último que sabíamos.
+ */
+async function revisarCobrosDe(reservas: string[], aunqueSeaReciente = false): Promise<boolean> {
+  if (!pagosya.activo() || reservas.length === 0) return false
+  const ahora = Date.now()
+  const cobros = await q<FilaCobro>(
+    `SELECT * FROM cobros
+     WHERE reserva_id = ANY($1::text[]) AND checkout_id IS NOT NULL AND estado <> 'pagado'
+       AND creado_en > CASE WHEN estado = 'cerrado' THEN $2::bigint ELSE $3::bigint END
+       AND consultado_en <= $4::bigint
+     ORDER BY consultado_en LIMIT 8`,
+    [reservas, ahora - GRACIA_VENCIDO_MS, ahora - MAXIMO_ABIERTO_MS, aunqueSeaReciente ? ahora : ahora - ESPERA_CONSULTA_MS],
+  )
+  const tras = await Promise.all(
+    cobros.map((c) =>
+      revisarCobro(c, aunqueSeaReciente).catch((e) => {
+        console.error('[pagosya]', c.id, (e as Error).message)
+        return c
+      }),
+    ),
+  )
+  return tras.some((c) => c.estado === 'pagado')
+}
+
+/**
+ * Lee pedidos con su pago al día. Quien paga en la app de su banco puede no volver a
+ * Caserita, y el aviso de PagosYa puede no llegar: por eso basta con que el vecino o
+ * la casera miren el pedido. Sin esto, a ella le diría que cobre algo ya pagado.
+ */
+async function leerAlDia(leer: () => Promise<FilaReserva[]>): Promise<FilaReserva[]> {
+  await liberarSinPagar()
+  const filas = await leer()
+  return (await revisarCobrosDe(filas.map((r) => r.id))) ? leer() : filas
+}
+
+/** Antes de cancelar, entregar o pasar a efectivo: puede que el vecino acabe de pagar y todavía no nos hayamos enterado. */
+const revisarPagoAbierto = (reservaId: string) => revisarCobrosDe([reservaId], true)
+
+/** El banco puede confirmar unos segundos después de vencer el QR: recién ahí se da por no pagado. */
+const MARGEN_QR_MS = 60_000
+/** Si PagosYa no contesta, la comida espera como mucho esto; después vuelve a la venta igual. */
+const ESPERA_SIN_RESPUESTA_MS = 3_600_000
+
+/**
+ * Pedidos con QR a los que se les pasó la hora de pagar y no tienen un QR abierto que
+ * todavía pueda cobrarse. $1 es la hora actual. Es la versión en SQL de limiteDePago.
+ */
+const LIMITE_DE_PAGO = `LEAST(r.actualizada_en + ${PLAZO_PAGO_MS}, (SELECT b.cierra_en FROM bolsas b WHERE b.id = r.bolsa_id))`
+const SIN_PAGAR_A_TIEMPO = `
+  r.estado = 'activa' AND r.metodo_pago = 'qr' AND r.estado_pago IN ('pendiente','rechazado') AND ${LIMITE_DE_PAGO} <= $1::bigint
+  AND NOT EXISTS (
+    SELECT 1 FROM cobros c WHERE c.reserva_id = r.id AND (
+      (c.estado IN ('creando','pendiente') AND COALESCE(c.vence_en, c.creado_en + ${pagosya.MINUTOS_QR * 60_000}) + ${MARGEN_QR_MS} > $1::bigint)
+      OR (c.estado = 'procesando' AND c.creado_en + ${ESPERA_BANCO_MS} > $1::bigint)
+    )
+  )`
+
+let pausaPagosYa = 0
+
+/** Los pedidos de la lista por los que PagosYa no contestó. Si alguno resulta pagado, queda confirmado aquí mismo. */
+async function sinRespuestaDelBanco(reservas: string[]): Promise<Set<string>> {
+  const dudosos = new Set<string>()
+  if (!pagosya.activo()) return dudosos
+  const cobros = await q<FilaCobro>(
+    `SELECT * FROM cobros WHERE reserva_id = ANY($1::text[]) AND checkout_id IS NOT NULL AND estado <> 'pagado'`,
+    [reservas],
+  )
+  await Promise.all(
+    cobros.map(async (c) => {
+      if (Date.now() >= pausaPagosYa) {
+        try {
+          await revisarCobro(c, true)
+          return
+        } catch (e) {
+          console.error('[pagosya]', c.id, (e as Error).message)
+          // Que una caída de PagosYa no haga esperar a cada vecino que abre la app.
+          pausaPagosYa = Date.now() + 60_000
+        }
+      }
+      dudosos.add(c.reserva_id)
+    }),
+  )
+  return dudosos
+}
+
+let liberando: Promise<void> | null = null
+
+/**
+ * Devuelve a la venta lo que se reservó con QR y no se pagó a tiempo. El servidor no tiene un
+ * reloj propio: esto corre cada vez que alguien mira la comida o los pedidos, que es cuando importa.
+ */
+function liberarSinPagar(): Promise<void> {
+  liberando ??= liberar()
+    .catch((e) => console.error('[liberar]', e))
+    .finally(() => {
+      liberando = null
+    })
+  return liberando
+}
+
+async function liberar(): Promise<void> {
+  const ahora = Date.now()
+  const tarde = await q<{ id: string; limite: number | string }>(
+    `SELECT r.id, ${LIMITE_DE_PAGO} AS limite FROM reservas r WHERE ${SIN_PAGAR_A_TIEMPO} ORDER BY r.actualizada_en LIMIT 5`,
+    [ahora],
+  )
+  if (tarde.length === 0) return
+  const dudosos = await sinRespuestaDelBanco(tarde.map((r) => r.id))
+  const seguros = tarde.filter((r) => !dudosos.has(r.id) || Number(r.limite) + ESPERA_SIN_RESPUESTA_MS <= ahora)
+  // Se repiten las condiciones: el banco pudo confirmar mientras le preguntábamos. Y cada unidad vuelve una sola vez.
+  await q(
+    `WITH vencidas AS (
+       UPDATE reservas r SET estado = 'vencida', actualizada_en = $1::bigint WHERE r.id = ANY($2::text[]) AND ${SIN_PAGAR_A_TIEMPO}
+       RETURNING r.bolsa_id
+     )
+     UPDATE bolsas b SET disponibles = b.disponibles + v.n
+     FROM (SELECT bolsa_id, COUNT(*)::int AS n FROM vencidas GROUP BY bolsa_id) v WHERE b.id = v.bolsa_id`,
+    [ahora, seguros.map((r) => r.id)],
+  )
+}
+
+function verCobro(r: FilaReserva, c: FilaCobro | undefined) {
+  const prueba = pagosya.modoPrueba()
+  if (r.estado_pago === 'pagado' || c?.estado === 'pagado') return { estado: 'pagado', prueba }
+  if (!c || !cobroAbierto(c)) return { estado: 'vencido', prueba }
+  if (c.estado === 'procesando') return { estado: 'procesando', prueba }
+  const segundos = segundosDe(c)
+  if (segundos <= 0) return { estado: 'vencido', prueba }
+  return c.qr ? { estado: 'pendiente', qr: c.qr, segundos, prueba } : { estado: 'creando', prueba }
+}
+
+let ultimoAvisoPagosYa = 0
+/** Si PagosYa deja de crear QR hay que enterarse: casi siempre es la comisión de la semana sin pagar. */
+async function avisarFallaPagosYa(e: pagosya.ErrorPagosYa): Promise<void> {
+  console.error('[pagosya]', e.message)
+  if ((e.status !== 401 && e.status !== 402) || Date.now() - ultimoAvisoPagosYa < 3_600_000) return
+  ultimoAvisoPagosYa = Date.now()
+  await tg.enviarMensaje(
+    e.status === 402
+      ? '🚫 <b>PagosYa bloqueó los QR</b>\n\nHay una comisión por pagar. Entra a tu panel de PagosYa, en Comisión API, y págala para volver a cobrar.'
+      : '🚫 <b>PagosYa rechazó la clave</b>\n\nRevisa PAGOSYA_API_KEY en Vercel: los QR automáticos no están funcionando.',
+  )
+}
+
+/** Devuelve el QR vigente del pedido o crea uno con su monto exacto. */
+async function crearCobro(p: Peticion, id: string): Promise<Respuesta> {
+  const clienteId = await clienteDe(p)
+  const r = await reservaDelCliente(id, clienteId)
+  if (r.estado_pago === 'pagado') return ok(verCobro(r, undefined))
+  if (r.estado !== 'activa') throw new ErrorHttp(409, porQueCerro(r.estado))
+  if (r.estado_pago === 'verificando') throw new ErrorHttp(409, 'Ya estamos revisando tu comprobante')
+  if (!pagosya.activo()) throw new ErrorHttp(503, 'El QR automático no está disponible')
+
+  try {
+    let c = await ultimoCobro(id)
+    if (c && cobroAbierto(c) && (segundosDe(c) <= 0 || c.estado === 'procesando')) {
+      // Nunca se crea otro QR sin saber antes en qué quedó el anterior: podría estar pagado.
+      c = await revisarCobro(c, true)
+      const trabado = c.estado === 'procesando' && Date.now() - Number(c.creado_en) > ESPERA_BANCO_MS
+      if (c.estado === 'pagado' || (c.estado === 'procesando' && !trabado)) return ok(verCobro(r, c))
+      if (cobroAbierto(c)) {
+        await q(`UPDATE cobros SET estado = 'cerrado', qr = NULL WHERE id = $1 AND estado <> 'pagado'`, [c.id])
+        c = (await cobroPorId(c.id))!
+      }
+    }
+    if (c && cobroAbierto(c) && c.qr) return ok(verCobro(r, c))
+    if (!c || !cobroAbierto(c)) {
+      // Reservó en efectivo sin dejar su celular y ahora quiere pagar con QR.
+      if (!celularDe(r.c_telefono)) throw new ErrorHttp(400, FALTA_CELULAR)
+      // Pasada la hora ya no se abre otro QR: la comida vuelve a la venta.
+      if (Date.now() >= limiteDePago(r)) {
+        await liberarSinPagar()
+        throw new ErrorHttp(409, porQueCerro('vencida'))
+      }
+      const intento = (c?.intento ?? 0) + 1
+      // Con dos toques a la vez, los dos terminan usando esta misma fila y la misma referencia.
+      await q(
+        `INSERT INTO cobros (id, reserva_id, intento, monto, creado_en)
+         SELECT $1, id, $2::int, total, $3::bigint FROM reservas WHERE id = $4 AND estado = 'activa' AND estado_pago IN ('pendiente','rechazado')
+         ON CONFLICT (id) DO NOTHING`,
+        [`${id}-${intento}`, intento, Date.now(), id],
+      )
+      c = await cobroPorId(`${id}-${intento}`)
+      if (!c) throw new ErrorHttp(409, 'Este pedido acaba de cambiar; vuelve a abrirlo')
+    }
+    const nuevo = await pagosya.crear(c.id, c.monto, `${APP_URL()}/reserva/${id}`)
+    await q(
+      `UPDATE cobros SET checkout_id = $1, qr = $2, vence_en = $3, estado = CASE WHEN $2::text IS NULL THEN estado ELSE 'pendiente' END
+       WHERE id = $4 AND estado IN ('creando','pendiente')`,
+      [nuevo.checkoutId, nuevo.qr, nuevo.venceEn, c.id],
+    )
+    if (nuevo.estado === 'pagado') await revisarCobro((await cobroPorId(c.id))!, true)
+    return ok(verCobro(await reservaDelCliente(id, clienteId), await cobroPorId(c.id)), 201)
+  } catch (e) {
+    if (!(e instanceof pagosya.ErrorPagosYa)) throw e
+    // La otra petición del mismo toque se adelantó: el QR llega en la siguiente consulta.
+    if (e.status === 409) return ok(verCobro(r, await ultimoCobro(id)))
+    await avisarFallaPagosYa(e)
+    throw new ErrorHttp(503, 'No pudimos crear tu QR. Intenta de nuevo en un momento')
+  }
+}
+
+async function estadoCobro(p: Peticion, id: string): Promise<Respuesta> {
+  const clienteId = await clienteDe(p)
+  await reservaDelCliente(id, clienteId)
+  // Se miran todos sus QR, no solo el último: puede haber pagado el anterior justo al vencer.
+  await revisarCobrosDe([id])
+  return ok(verCobro(await reservaDelCliente(id, clienteId), await ultimoCobro(id)))
+}
+
+/** Todos los textos de un aviso, sin importar el nombre ni la profundidad de cada campo. */
+function textosDe(x: unknown, nivel = 0): string[] {
+  if (typeof x === 'string') return [x]
+  if (!x || typeof x !== 'object' || nivel > 4) return []
+  return Object.values(x).flatMap((v) => textosDe(v, nivel + 1))
+}
+
+/**
+ * Aviso de PagosYa cuando entra un pago. El aviso solo despierta la revisión: lo
+ * que da el pedido por pagado es la respuesta de PagosYa a nuestra consulta. Por eso
+ * el cobro se busca en todo el aviso: PagosYa no publica cómo se llama cada campo.
+ */
+async function webhookPagosYa(p: Peticion): Promise<Respuesta> {
+  if (!pagosya.activo() || !pagosya.firmaValida(p.crudo, p.cabecera('x-pagosya-signature'))) {
+    throw new ErrorHttp(401, 'Firma inválida')
+  }
+  const aviso = cuerpoObj(p)
+  const c = await uno<FilaCobro>('SELECT * FROM cobros WHERE id = ANY($1::text[]) OR checkout_id = ANY($1::text[]) LIMIT 1', [textosDe(aviso)])
+  // Puede ser una venta hecha desde el panel de PagosYa, que no es de la app.
+  if (!c) return ok({ ok: true, ignorado: true })
+  const tras = await revisarCobro(c, true).catch((e) => {
+    console.error('[pagosya] webhook', e)
+    return c
+  })
+  // Con un error PagosYa repite el aviso varias veces, cada vez más espaciado. Además, el pago se detecta al mirar el pedido.
+  const evento = p.cabecera('x-pagosya-event') ?? aviso.event ?? aviso.type ?? 'checkout.completed'
+  if (tras.estado !== 'pagado' && evento === 'checkout.completed') {
+    throw new ErrorHttp(503, 'El pago todavía no figura como confirmado; reintentar')
+  }
+  return ok({ ok: true, estado: tras.estado })
 }
 
 // ---------------------------------------------------------------- telegram
@@ -559,39 +1193,291 @@ async function webhookTelegram(p: Peticion): Promise<Respuesta> {
   if (!cb?.data) return ok({ ok: true })
   const [accion, ...resto] = cb.data.split('_')
   const id = resto.join('_')
-  if (accion !== 'ok' && accion !== 'no') return ok({ ok: true })
-
-  const r = await resolverPago(id, accion === 'ok', `TG-${cb.message?.message_id ?? 0}`)
+  const botones = async (nuevos?: tg.Botones) => {
+    if (cb.message) await tg.cambiarBotones(cb.message.chat.id, cb.message.message_id, nuevos)
+  }
+  const r = await reservaPorId(id)
   if (!r) {
     await tg.responderCallback(cb.id, 'Pedido no encontrado')
-    return ok({ ok: true })
+  } else if (accion === 'ok' || accion === 'no') {
+    await botones()
+    await responderPago(cb.id, id, accion === 'ok', `TG-${cb.message?.message_id ?? 0}`)
+  } else if (accion === 'dev') {
+    // Se pregunta en el mismo mensaje: un toque sin querer cancelaría un pedido que está bien.
+    await tg.responderCallback(cb.id, 'Confirma la devolución')
+    await botones({
+      inline_keyboard: [
+        [{ text: `Sí, cancelar y devolver Bs ${r.total}`, callback_data: `devsi_${id}` }],
+        [{ text: 'No, dejarlo como está', callback_data: `devno_${id}` }],
+      ],
+    })
+  } else if (accion === 'devno') {
+    await tg.responderCallback(cb.id, 'Sigue igual')
+    await botones(botonesPedido(r, await bolsaDe(r)))
+  } else if (accion === 'devsi') {
+    await botones()
+    const { cerrado, devolver } = await cancelarYDevolver(id, 'caserita')
+    await tg.responderCallback(cb.id, cerrado ? 'Pedido cancelado' : 'Este pedido ya estaba cerrado')
+    if (devolver > 0) {
+      const yaPagada = r.liquidacion_id ? '. Ojo: esta venta ya se le había pagado a la casera' : ''
+      await avisarDevolucion((await reservaPorId(id))!, devolver, MOTIVO_DEVOLUCION.equipo + yaPagada)
+    }
   }
-  if (cb.message) await tg.quitarBotones(cb.message.chat.id, cb.message.message_id)
-  await tg.responderCallback(cb.id, accion === 'ok' ? 'Pago aceptado' : 'Pago rechazado')
-  await tg.enviarMensaje(
-    accion === 'ok'
-      ? `✅ <b>PAGO ACEPTADO</b>\n\n${await textoPedido(r)}\n\nLa casera ya lo ve en su panel y el vecino recibe su confirmación.`
-      : `❌ <b>PAGO RECHAZADO</b>\n\nPedido <code>${id}</code>. El vecino verá que debe volver a subir el comprobante o pagar al recoger.`,
-  )
   return ok({ ok: true })
+}
+
+/** Alguien miró la cuenta del banco y tocó "Aceptar" o "Rechazar" en Telegram. */
+async function responderPago(callback: string, id: string, aceptar: boolean, referencia: string): Promise<void> {
+  const { r, cambio, devolver } = await resolverPago(id, aceptar, referencia)
+  if (!r || !cambio) return tg.responderCallback(callback, 'Ese pedido ya estaba resuelto')
+  await tg.responderCallback(callback, aceptar ? 'Pago aceptado' : 'Pago rechazado')
+  if (devolver) return avisarDevolucion(r, r.total, MOTIVO_DEVOLUCION.pago_de_mas)
+  if (aceptar && r.estado === 'activa') return avisarPedido('✅ <b>PAGO ACEPTADO</b>', id)
+  await tg.enviarMensaje(
+    aceptar
+      ? `✅ <b>PAGO ACEPTADO</b>\n\n${textoPedido(r, await bolsaDe(r))}\n\nYa estaba entregado: ahora suma en las cuentas.`
+      : `❌ <b>PAGO RECHAZADO</b>\n\nPedido <code>${id}</code>. ${
+          r.estado === 'activa'
+            ? 'El vecino verá que debe volver a subir el comprobante o pagar al recoger.'
+            : 'Ya estaba cerrado: queda anotado sin pago y no suma en las cuentas.'
+        }`,
+  )
 }
 
 // ------------------------------------------------------------------- admin
 
 async function reservasAdmin(): Promise<Respuesta> {
   const filas = await q<FilaReserva>(`${SQL_RESERVAS} ORDER BY r.creada_en DESC LIMIT 200`)
-  const salida = []
-  for (const f of filas) salida.push(await armarReserva(f, UBICACION_USUARIO, true))
-  return ok(salida)
+  return ok(await armarReservas(filas, UBICACION_USUARIO, true))
 }
 
+/**
+ * Lo que falta saldar con la casera, en centavos para no arrastrar decimales.
+ * Con QR la plata entró a la cuenta de Caserita: se le debe su 80 %.
+ * En efectivo la cobró ella: debe la comisión del 20 %.
+ * Positivo = Caserita le debe a la casera. Negativo = la casera debe.
+ */
+function netoCentavos(ventasQr: number, ventasEfectivo: number): number {
+  return ventasQr * (100 - COMISION_PCT) - ventasEfectivo * COMISION_PCT
+}
+
+/**
+ * Entran los pedidos pagados que no se saldaron antes: los entregados, y los que nadie
+ * vino a recoger, porque ella guardó la comida igual. `ahora` es el parámetro con la hora.
+ */
+const porSaldar = (ahora: string) =>
+  `(r.estado = 'entregada' OR (r.estado = 'activa' AND b.cierra_en <= ${ahora}::bigint)) AND r.estado_pago = 'pagado' AND r.liquidacion_id IS NULL`
+
+/** Lo pendiente con cada casera, o solo con una. */
+async function cuentasPendientes(vendedorId: string | null = null) {
+  const suma = porSaldar('$1')
+  const filas = await q<{
+    id: string; nombre: string; qr: number | string; efectivo: number | string; pedidos: string[] | null
+    sin_recoger: number | string; por_entregar: number | string; por_revisar: number | string
+  }>(
+    `SELECT v.id, v.nombre,
+            COALESCE(SUM(r.total) FILTER (WHERE ${suma} AND r.metodo_pago = 'qr'), 0) AS qr,
+            COALESCE(SUM(r.total) FILTER (WHERE ${suma} AND r.metodo_pago <> 'qr'), 0) AS efectivo,
+            ARRAY_AGG(r.id) FILTER (WHERE ${suma}) AS pedidos,
+            COUNT(*) FILTER (WHERE ${suma} AND r.estado = 'activa') AS sin_recoger,
+            COUNT(*) FILTER (WHERE r.estado = 'activa' AND r.estado_pago = 'pagado' AND b.cierra_en > $1::bigint) AS por_entregar,
+            COUNT(*) FILTER (WHERE r.estado = 'entregada' AND r.estado_pago IN ('pendiente','verificando')) AS por_revisar
+     FROM vendedores v JOIN reservas r ON r.vendedor_id = v.id JOIN bolsas b ON b.id = r.bolsa_id
+     WHERE $2::text IS NULL OR v.id = $2::text
+     GROUP BY v.id, v.nombre ORDER BY v.nombre`,
+    [Date.now(), vendedorId],
+  )
+  return filas.map((f) => ({
+    vendedorId: f.id,
+    nombre: f.nombre,
+    ventasQr: Number(f.qr),
+    ventasEfectivo: Number(f.efectivo),
+    netoCentavos: netoCentavos(Number(f.qr), Number(f.efectivo)),
+    pedidos: f.pedidos ?? [],
+    sinRecoger: Number(f.sin_recoger),
+    porEntregar: Number(f.por_entregar),
+    porRevisar: Number(f.por_revisar),
+  }))
+}
+
+/** Lo que ve la casera en su panel: cuánto le debe Caserita, o cuánto debe ella. */
+async function cuentaVendedor(p: Peticion): Promise<Respuesta> {
+  const vendedorId = await vendedorDe(p)
+  const [c] = await cuentasPendientes(vendedorId)
+  const ultimo = await uno<{ neto_centavos: number; creada_en: number | string }>(
+    'SELECT neto_centavos, creada_en FROM liquidaciones WHERE vendedor_id = $1 ORDER BY creada_en DESC LIMIT 1',
+    [vendedorId],
+  )
+  return ok({
+    comisionPct: COMISION_PCT,
+    ventasQr: c?.ventasQr ?? 0,
+    ventasEfectivo: c?.ventasEfectivo ?? 0,
+    netoCentavos: c?.netoCentavos ?? 0,
+    ultimoPago: ultimo ? { netoCentavos: Number(ultimo.neto_centavos), fecha: fechaCorta(Number(ultimo.creada_en)) } : undefined,
+  })
+}
+
+async function cuentasAdmin(): Promise<Respuesta> {
+  const cuentas = await cuentasPendientes()
+  const devoluciones = await q<{
+    id: string; monto: number; motivo: string; creada_en: number | string
+    codigo: string; puesto: string; nombre: string; telefono: string
+  }>(
+    `SELECT d.id, d.monto, d.motivo, d.creada_en, r.codigo, v.nombre AS puesto, cl.nombre, cl.telefono
+     FROM devoluciones d JOIN reservas r ON r.id = d.reserva_id
+     JOIN vendedores v ON v.id = r.vendedor_id JOIN clientes cl ON cl.id = r.cliente_id
+     WHERE d.devuelta_en IS NULL ORDER BY d.creada_en`,
+  )
+  const historial = await q<{ id: string; nombre: string; pedidos: number; neto_centavos: number; creada_en: number | string }>(
+    `SELECT l.id, v.nombre, l.pedidos, l.neto_centavos, l.creada_en
+     FROM liquidaciones l JOIN vendedores v ON v.id = l.vendedor_id ORDER BY l.creada_en DESC LIMIT 20`,
+  )
+  return ok({
+    comisionPct: COMISION_PCT,
+    cuentas: cuentas.filter((c) => c.pedidos.length > 0 || c.porEntregar > 0 || c.porRevisar > 0),
+    devoluciones: devoluciones.map((d) => ({
+      id: d.id,
+      monto: Number(d.monto),
+      motivo: MOTIVO_DEVOLUCION[d.motivo] ?? '',
+      fecha: fechaCorta(Number(d.creada_en)),
+      codigo: d.codigo,
+      puesto: d.puesto,
+      nombre: d.nombre,
+      telefono: d.telefono,
+      whatsapp: escribirPorDevolucion({ nombre: d.nombre, telefono: d.telefono, codigo: d.codigo, monto: Number(d.monto) }) ?? undefined,
+    })),
+    historial: historial.map((h) => ({
+      id: h.id,
+      nombre: h.nombre,
+      pedidos: Number(h.pedidos),
+      netoCentavos: Number(h.neto_centavos),
+      fecha: fechaCorta(Number(h.creada_en)),
+    })),
+  })
+}
+
+/**
+ * Marca como saldados exactamente los pedidos que se veían en pantalla. Si entró
+ * una venta nueva mientras tanto queda para la próxima, y si dos personas tocan
+ * el botón a la vez solo una encuentra pedidos: es una única sentencia.
+ */
+async function saldarCuenta(p: Peticion, vendedorId: string): Promise<Respuesta> {
+  const pedidos = cuerpoObj(p).pedidos
+  if (!Array.isArray(pedidos) || pedidos.length === 0 || !pedidos.every((x) => typeof x === 'string')) {
+    throw new ErrorHttp(400, 'Faltan los pedidos que se están saldando')
+  }
+  const id = `l-${randomUUID()}`
+  const [l] = await q<{ neto_centavos: number; pedidos: number }>(
+    `WITH saldados AS (
+       UPDATE reservas r SET liquidacion_id = $1 FROM bolsas b
+       WHERE b.id = r.bolsa_id AND r.vendedor_id = $2 AND r.id = ANY($3::text[]) AND ${porSaldar('$4')}
+       RETURNING r.total, r.metodo_pago
+     ), suma AS (
+       SELECT COUNT(*)::int AS n,
+              COALESCE(SUM(total) FILTER (WHERE metodo_pago = 'qr'), 0)::int AS qr,
+              COALESCE(SUM(total) FILTER (WHERE metodo_pago <> 'qr'), 0)::int AS efectivo
+       FROM saldados
+     )
+     INSERT INTO liquidaciones (id, vendedor_id, pedidos, ventas_qr, ventas_efectivo, neto_centavos, creada_en)
+     SELECT $1, $2, n, qr, efectivo, qr * ${100 - COMISION_PCT} - efectivo * ${COMISION_PCT}, $4::bigint FROM suma WHERE n > 0
+     RETURNING neto_centavos, pedidos`,
+    [id, vendedorId, pedidos, Date.now()],
+  )
+  if (!l) throw new ErrorHttp(409, 'Esos pedidos ya estaban saldados')
+  return ok({ id, netoCentavos: Number(l.neto_centavos), pedidos: Number(l.pedidos) })
+}
+
+/** Anota que la transferencia ya se hizo. No mueve dinero. */
+async function marcarDevuelta(id: string): Promise<Respuesta> {
+  const hecha = await q('UPDATE devoluciones SET devuelta_en = $1 WHERE id = $2 AND devuelta_en IS NULL RETURNING id', [Date.now(), id])
+  if (hecha.length === 0) throw new ErrorHttp(409, 'Esa devolución ya estaba anotada')
+  return ok({ ok: true })
+}
+
+// ----------------------------------------------------- alta de las caseras
+
+interface FilaCasera extends Fila {
+  id: string
+  nombre: string
+  tipo: string
+  direccion: string
+  telefono: string | null
+  lat: number
+  lng: number
+  pin: string
+  activo: boolean
+}
+
+const armarCasera = (v: FilaCasera) => ({
+  id: v.id,
+  nombre: v.nombre,
+  tipo: v.tipo,
+  direccion: v.direccion,
+  telefono: v.telefono ?? '',
+  lat: v.lat,
+  lng: v.lng,
+  codigo: v.pin,
+  activo: v.activo,
+})
+
+const caseraPorId = async (id: string) => {
+  const v = await uno<FilaCasera>('SELECT * FROM vendedores WHERE id = $1', [id])
+  if (!v) throw new ErrorHttp(404, 'Casera no encontrada')
+  return ok(armarCasera(v))
+}
+
+async function codigoLibre(): Promise<string> {
+  for (;;) {
+    const codigo = codigoNuevo()
+    if (!(await uno('SELECT id FROM vendedores WHERE pin = $1', [codigo]))) return codigo
+  }
+}
+
+/** Crea una casera, o corrige los datos de una que ya está. El código se sortea solo. */
+async function guardarCasera(p: Peticion, id?: string): Promise<Respuesta> {
+  const d = cuerpoObj(p)
+  const texto = (campo: string, maximo: number) => (typeof d[campo] === 'string' ? d[campo].trim().slice(0, maximo) : '')
+  const [nombre, tipo, direccion] = [texto('nombre', 60), texto('tipo', 40), texto('direccion', 120)]
+  if (!nombre || !tipo || !direccion) throw new ErrorHttp(400, 'Completa el nombre, el tipo de puesto y la dirección')
+  const telefono = celularDe(texto('telefono', 30))
+  if (!telefono) throw new ErrorHttp(400, 'Escribe su WhatsApp: un celular de 8 números que empieza con 6 o 7')
+  const [lat, lng] = [Number(d.lat), Number(d.lng)]
+  // Un punto lejos de Santa Cruz casi siempre son los dos números pegados al revés.
+  if (!(lat > -18.3 && lat < -17.3 && lng > -63.7 && lng < -62.7)) {
+    throw new ErrorHttp(400, 'Revisa la ubicación: tiene que quedar en Santa Cruz de la Sierra')
+  }
+  if (id) {
+    await q('UPDATE vendedores SET nombre = $1, tipo = $2, direccion = $3, telefono = $4, lat = $5, lng = $6 WHERE id = $7', [
+      nombre, tipo, direccion, telefono, lat, lng, id,
+    ])
+    return caseraPorId(id)
+  }
+  const nueva = `v-${randomUUID().slice(0, 8)}`
+  await q('INSERT INTO vendedores (id, nombre, tipo, direccion, telefono, lat, lng, pin, creado_en) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [
+    nueva, nombre, tipo, direccion, telefono, lat, lng, await codigoLibre(), Date.now(),
+  ])
+  return { ...(await caseraPorId(nueva)), status: 201 }
+}
+
+/** Pausar saca su comida de la venta y cierra su panel. Los pedidos que ya tenía siguen en pie. */
+async function cambiarCasera(p: Peticion, id: string): Promise<Respuesta> {
+  const d = cuerpoObj(p)
+  if (typeof d.activo === 'boolean') await q('UPDATE vendedores SET activo = $1 WHERE id = $2', [d.activo, id])
+  if (d.codigoNuevo === true) await q('UPDATE vendedores SET pin = $1 WHERE id = $2', [await codigoLibre(), id])
+  return caseraPorId(id)
+}
+
+/** Borra todo y vuelve a cargar la muestra. Solo para desarrollar: en la base real hay pedidos y plata anotada. */
 async function reiniciar(): Promise<Respuesta> {
+  if (process.env.DATABASE_URL) throw new ErrorHttp(403, 'En la base real no se puede reiniciar')
   await q('DELETE FROM calificaciones')
+  await q('DELETE FROM devoluciones')
+  await q('DELETE FROM liquidaciones')
+  await q('DELETE FROM cobros')
   await q('DELETE FROM reservas')
   await q('DELETE FROM bolsas')
   await q('DELETE FROM clientes')
   await q('DELETE FROM vendedores')
-  const { prepararEsquema } = await import('./esquema.js')
   await prepararEsquema(q)
   return ok({ ok: true })
 }
@@ -621,22 +1507,25 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
       db: process.env.DATABASE_URL ? 'neon' : process.env.VERCEL ? 'FALTA DATABASE_URL' : 'pglite',
       secreto: Boolean(process.env.CASERITA_SECRETO),
       webhookSecret: Boolean(process.env.TELEGRAM_WEBHOOK_SECRET),
+      pagosya: pagosya.activo() ? (pagosya.modoPrueba() ? 'prueba' : 'activo') : 'apagado',
+      pagosyaWebhook: pagosya.webhookConfigurado(),
     }
     try {
-      const f = await uno<{ n: number | string }>('SELECT COUNT(*) AS n FROM bolsas')
-      return ok({ ok: true, bolsas: Number(f?.n ?? 0), ...base })
+      const f = await uno<{ n: number | string }>(`SELECT COUNT(*) AS n FROM bolsas b JOIN vendedores v ON v.id = b.vendedor_id WHERE ${EN_VENTA} $1`, [Date.now()])
+      return ok({ ok: true, enVenta: Number(f?.n ?? 0), ...base })
     } catch (e) {
       return { status: 503, cuerpo: { ok: false, ...base, error: (e as Error).message } }
     }
   }
 
   if (a === 'bolsas' && m === 'GET') {
+    await liberarSinPagar()
     if (b) {
       const f = await uno<FilaBolsa>(`${SQL_BOLSAS} WHERE b.id = $1`, [b])
       if (!f) throw new ErrorHttp(404, 'Bolsa no encontrada')
       return ok(armarBolsa(f, origen))
     }
-    const filas = await q<FilaBolsa>(`${SQL_BOLSAS} ORDER BY b.creada_en DESC`)
+    const filas = await q<FilaBolsa>(`${SQL_BOLSAS} WHERE ${EN_VENTA} $1 ORDER BY b.creada_en DESC`, [Date.now()])
     return ok(filas.map((f) => armarBolsa(f, origen)))
   }
 
@@ -650,36 +1539,48 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
   if (a === 'reservas') {
     if (!b && m === 'GET') {
       const clienteId = await clienteDe(p)
-      const filas = await q<FilaReserva>(`${SQL_RESERVAS} WHERE r.cliente_id = $1 ORDER BY r.creada_en DESC LIMIT 100`, [clienteId])
-      const salida = []
-      for (const f of filas) salida.push(await armarReserva(f, origen))
-      return ok(salida)
+      const filas = await leerAlDia(() =>
+        q<FilaReserva>(`${SQL_RESERVAS} WHERE r.cliente_id = $1 ORDER BY r.creada_en DESC LIMIT 100`, [clienteId]),
+      )
+      return ok(await armarReservas(filas, origen))
     }
     if (!b && m === 'POST') return crearReserva(p)
     if (b && !c && m === 'GET') return ok(await armarReserva(await reservaDelCliente(b, await clienteDe(p)), origen))
     if (b && !c && m === 'DELETE') return cancelarReserva(p, b)
     if (b && c === 'comprobante' && m === 'POST') return subirComprobante(p, b)
+    if (b && c === 'cobro' && m === 'POST') return crearCobro(p, b)
+    if (b && c === 'cobro' && m === 'GET') return estadoCobro(p, b)
     if (b && c === 'efectivo' && m === 'PATCH') return pagarAlRecoger(p, b)
     if (b && c === 'calificar' && m === 'POST') return calificar(p, b)
     if (b && c === 'recogida' && m === 'PATCH') {
       const clienteId = await clienteDe(p)
+      await reservaDelCliente(b, clienteId)
+      await revisarPagoAbierto(b)
       const r = await reservaDelCliente(b, clienteId)
-      if (r.estado !== 'activa') throw new ErrorHttp(409, 'Esta reserva ya no está activa')
+      if (r.estado !== 'activa') throw new ErrorHttp(409, porQueCerro(r.estado))
+      if (esperaPago(r)) throw new ErrorHttp(409, 'Todavía no vemos tu pago. Paga con el QR o elige efectivo')
       await marcarEntregada(b)
       return ok(await armarReserva(await reservaDelCliente(b, clienteId), origen))
     }
   }
 
   if (a === 'publicaciones') {
-    if (m === 'GET') return ok(await publicacionesDe(vendedorDe(p)))
-    if (m === 'POST') return crearPublicacion(p)
+    if (!b && m === 'GET') return ok(await publicacionesDeHoy(await vendedorDe(p)))
+    if (b === 'anteriores' && m === 'GET') return ok(await publicacionesDeAntes(await vendedorDe(p)))
+    if (!b && m === 'POST') return crearPublicacion(p)
+    if (b && m === 'DELETE') return quitarPublicacion(p, b)
   }
 
   if (a === 'vendedor') {
     if (b === 'entrar' && m === 'POST') return entrarVendedor(p)
+    if (b === 'cuenta' && m === 'GET') return cuentaVendedor(p)
     if (b === 'pedidos' && !c && m === 'GET') return pedidosVendedor(p)
     if (b === 'pedidos' && c && d === 'entregar' && m === 'PATCH') return entregarVendedor(p, c)
+    if (b === 'pedidos' && c && d === 'no-tengo' && m === 'PATCH') return rechazarVendedor(p, c)
   }
+
+  if (a === 'pagos' && !b && m === 'GET') return ok({ qrAutomatico: pagosya.activo() })
+  if (a === 'pagosya' && b === 'webhook' && m === 'POST') return webhookPagosYa(p)
 
   if (a === 'telegram') {
     if (b === 'webhook' && m === 'POST') return webhookTelegram(p)
@@ -691,14 +1592,20 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
     }
   }
 
-  if (a === 'admin' && esAdmin(p)) {
+  if (a === 'admin') {
+    if (!esAdmin(p)) throw new ErrorHttp(401, 'Clave inválida')
     if (b === 'reservas' && m === 'GET') return reservasAdmin()
-    if (b === 'reiniciar' && m === 'POST') return reiniciar()
+    if (b === 'cuentas' && !c && m === 'GET') return cuentasAdmin()
+    if (b === 'cuentas' && c && d === 'saldar' && m === 'POST') return saldarCuenta(p, c)
+    if (b === 'devoluciones' && c && d === 'hecha' && m === 'POST') return marcarDevuelta(c)
+    if (b === 'caseras' && !c && m === 'GET') {
+      return ok((await q<FilaCasera>('SELECT * FROM vendedores ORDER BY activo DESC, nombre')).map(armarCasera))
+    }
+    if (b === 'caseras' && !c && m === 'POST') return guardarCasera(p)
+    if (b === 'caseras' && c && m === 'PUT') return guardarCasera(p, c)
+    if (b === 'caseras' && c && m === 'PATCH') return cambiarCasera(p, c)
   }
-  if (a === 'reiniciar' && m === 'POST') {
-    if (process.env.DATABASE_URL && !esAdmin(p)) throw new ErrorHttp(401, 'Solo el administrador puede reiniciar')
-    return reiniciar()
-  }
+  if (a === 'reiniciar' && m === 'POST') return reiniciar()
 
   throw new ErrorHttp(404, 'Ruta no encontrada')
 }

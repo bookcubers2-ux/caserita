@@ -1,17 +1,23 @@
 import { useRef, useState } from 'react'
 import { Check, Clock, Loader, RefreshCw, ShieldCheck, Upload, X } from 'lucide-react'
 import type { ReservaConBolsa } from '../types'
-import { ETIQUETA_ESTADO, INTERVALO_SONDEO_MS, QR_COBRO_URL, glosaDePago } from '../services/pago'
-import { useSondeo, useStore } from '../store'
+import { ETIQUETA_ESTADO, INTERVALO_SONDEO_MS, TITULAR_QR, glosaDePago, qrDePrecio } from '../services/pago'
+import { useSondeo, useStore, useUsuario } from '../store'
+import { celularDe } from '../lib/celular'
+import { explicarPedido } from '../lib/explicarPedido'
 import { comprimirImagen } from '../lib/imagen'
-import { Button, GhostButton } from './ui'
+import Copiar from './Copiar'
+import PanelQrAutomatico from './PanelQrAutomatico'
+import PedirCelular from './PedirCelular'
+import { Button, GhostButton, Nota } from './ui'
 
 /**
- * Pago con QR, como funciona hoy en el piloto:
- * el vecino escanea el QR de cobro de Caserita, paga el monto exacto desde su
- * banco, sube la captura del comprobante y nosotros la verificamos desde
- * Telegram. Mientras tanto la app pregunta cada pocos segundos si ya se
- * aceptó. Nada se marca como pagado sin que una persona lo haya revisado.
+ * Pago de un pedido. Si el servidor puede crear un QR por pedido, se usa ese
+ * (PanelQrAutomatico). Si no, es el cobro a mano del piloto: el vecino escanea el
+ * QR de su precio (el monto ya viene puesto), paga desde su banco, sube la captura
+ * del comprobante y nosotros la verificamos desde Telegram. Mientras tanto la app
+ * pregunta cada pocos segundos si ya se aceptó. Nada se marca como pagado sin que
+ * una persona lo haya revisado.
  */
 export default function PanelPagoQr({
   reserva,
@@ -22,19 +28,29 @@ export default function PanelPagoQr({
   onPagado?: () => void
   onPagarAlRecoger?: () => void
 }) {
-  const { subirComprobante, pagarAlRecoger, mostrarToast } = useStore()
+  const { subirComprobante, pagarAlRecoger, mostrarToast, qrAutomatico } = useStore()
+  const { telefono } = useUsuario()
+  const [sinAutomatico, setSinAutomatico] = useState(false)
   const [archivo, setArchivo] = useState<File | null>(null)
   const [vista, setVista] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
-  const [qrRoto, setQrRoto] = useState(false)
   const entrada = useRef<HTMLInputElement>(null)
 
   const estado = reserva.estadoPago
   const verificando = estado === 'verificando'
   const pagado = estado === 'pagado'
+  const qr = qrDePrecio(reserva.total)
+  const porPagar = !pagado && !verificando
+  const automatico = qrAutomatico && porPagar && !sinAutomatico
+  const aviso = [
+    reserva.pagarHasta && explicarPedido(reserva).detalle,
+    (automatico || qr) && 'Si pagas y no vienes a recoger, el dinero no se devuelve.',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
-  // Mientras revisamos el comprobante, la app pregunta sola si ya se aceptó.
-  useSondeo(verificando, INTERVALO_SONDEO_MS)
+  // La app pregunta sola si ya se aceptó el pago, o si se acabó el tiempo para hacerlo.
+  useSondeo(true, verificando ? INTERVALO_SONDEO_MS : INTERVALO_SONDEO_MS * 3)
 
   const elegir = (f: File | undefined) => {
     if (!f) return
@@ -69,9 +85,24 @@ export default function PanelPagoQr({
   }
 
   const alRecoger = async () => {
-    await pagarAlRecoger(reserva.id)
+    try {
+      await pagarAlRecoger(reserva.id)
+    } catch {
+      return // el aviso ya salió y la pantalla ya muestra cómo quedó
+    }
     mostrarToast('Listo: pagas en efectivo cuando recojas')
     onPagarAlRecoger?.()
+  }
+
+  if (porPagar && (automatico || qr) && !celularDe(telefono)) return <PedirCelular />
+
+  if (automatico) {
+    return (
+      <div className="space-y-4">
+        <Nota>{aviso}</Nota>
+        <PanelQrAutomatico reserva={reserva} onFallo={() => setSinAutomatico(true)} onEfectivo={alRecoger} />
+      </div>
+    )
   }
 
   const chip =
@@ -85,6 +116,7 @@ export default function PanelPagoQr({
 
   return (
     <div className="space-y-4">
+      {porPagar && aviso && <Nota>{aviso}</Nota>}
       <div className="rounded-3xl border border-border bg-card p-5 shadow-card">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -98,18 +130,18 @@ export default function PanelPagoQr({
           </span>
         </div>
 
-        {/* El QR de cobro de Caserita: el mismo para todos los pedidos. */}
-        <div className="relative mt-4 grid place-items-center rounded-2xl bg-brand-soft p-4">
-          {!qrRoto ? (
+        {/* El QR con el monto de este pedido ya puesto. */}
+        <div className={`relative mt-4 grid place-items-center rounded-2xl bg-brand-soft p-4 ${qr || porPagar ? '' : 'min-h-44'}`}>
+          {qr && (
             <img
-              src={QR_COBRO_URL}
-              alt="QR de cobro de Caserita"
-              onError={() => setQrRoto(true)}
-              className={`w-full max-w-[260px] rounded-xl bg-white p-2 ${pagado || verificando ? 'opacity-30' : ''}`}
+              src={qr}
+              alt={`QR para pagar Bs ${reserva.total} a Caserita`}
+              className={`w-full max-w-[260px] rounded-xl bg-white p-2 ${porPagar ? '' : 'opacity-30'}`}
             />
-          ) : (
+          )}
+          {!qr && porPagar && (
             <p className="p-6 text-center text-sm font-semibold text-brand-dark">
-              Pídenos el QR por WhatsApp y paga el monto exacto.
+              Este precio todavía no tiene QR. Paga en efectivo cuando recojas.
             </p>
           )}
           {pagado && (
@@ -133,17 +165,34 @@ export default function PanelPagoQr({
           )}
         </div>
 
+        {qr && (
+          <p className="mt-4 text-sm text-muted-foreground">
+            Tu banco mostrará el nombre de <b className="text-ink">{TITULAR_QR}</b>, cofundador de Caserita. Si ves otro
+            nombre, no pagues.
+          </p>
+        )}
         <div className="mt-4 flex items-baseline justify-between gap-3">
-          <span className="text-sm text-muted-foreground">Monto exacto</span>
-          <span className="text-2xl font-extrabold text-brand">Bs {reserva.total}</span>
+          <p className="text-sm text-muted-foreground">{qr ? 'Monto, ya puesto en el QR' : 'Monto'}</p>
+          <p className="text-2xl font-extrabold text-brand">Bs {reserva.total}</p>
         </div>
-        <div className="mt-1 flex items-baseline justify-between gap-3">
-          <span className="text-sm text-muted-foreground">Glosa o detalle</span>
-          <span className="font-mono text-sm font-extrabold text-ink">{glosaDePago(reserva.codigo)}</span>
-        </div>
+        {qr && (
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm text-muted-foreground">Glosa, si tu banco te deja escribirla</p>
+              <p className="font-mono text-sm font-extrabold text-ink">{glosaDePago(reserva.codigo)}</p>
+            </div>
+            {porPagar && <Copiar texto={glosaDePago(reserva.codigo)} que="la glosa" />}
+          </div>
+        )}
       </div>
 
-      {!pagado && !verificando && (
+      {!qr && porPagar && (
+        <Button full onClick={alRecoger}>
+          Pagar en efectivo al recoger
+        </Button>
+      )}
+
+      {qr && porPagar && (
         <div className="rounded-3xl border border-border bg-card p-5 shadow-card">
           <div className="flex items-center gap-3">
             <span className="grid size-9 place-items-center rounded-xl bg-brand-soft text-brand-dark">
@@ -155,7 +204,7 @@ export default function PanelPagoQr({
               </h3>
               <p className="text-xs text-muted-foreground">
                 {estado === 'rechazado'
-                  ? 'La captura anterior no coincidía. Revisa el monto y la glosa.'
+                  ? 'La captura anterior no coincidía. Revisa que sea el pago de este pedido.'
                   : 'Después de pagar, la captura de pantalla de tu banco.'}
               </p>
             </div>
@@ -208,12 +257,12 @@ export default function PanelPagoQr({
         </div>
       )}
 
-      <div className="flex items-center gap-3 rounded-2xl bg-brand-soft p-4">
-        <ShieldCheck className="size-5 shrink-0 text-brand-dark" aria-hidden />
-        <p className="text-sm font-semibold text-brand-dark">
-          Tu pedido queda reservado con el código {reserva.codigo}
-        </p>
-      </div>
+      {!porPagar && (
+        <div className="flex items-center gap-3 rounded-2xl bg-brand-soft p-4">
+          <ShieldCheck className="size-5 shrink-0 text-brand-dark" aria-hidden />
+          <p className="text-sm font-semibold text-brand-dark">Tu pedido queda reservado con el código {reserva.codigo}</p>
+        </div>
+      )}
 
       {verificando && (
         <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">

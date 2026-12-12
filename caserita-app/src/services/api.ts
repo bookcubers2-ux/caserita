@@ -1,7 +1,13 @@
 import type {
   BolsaConVendedor,
+  Casera,
+  Cobro,
+  Cuentas,
+  DatosCasera,
   Opinion,
   MetodoPago,
+  MiCuenta,
+  NuevaPublicacion,
   Publicacion,
   ReservaConBolsa,
   SesionVendedor,
@@ -89,6 +95,15 @@ export const subirComprobante = (id: string, imagen: string) =>
     ? local.subirComprobante(id, imagen)
     : pedir<ReservaConBolsa>(`/reservas/${id}/comprobante`, json('POST', { imagen }))
 
+/** ¿La app puede crear un QR por pedido, o se cobra con los QR fijos? */
+export const getPagos = () =>
+  USAR_LOCAL ? Promise.resolve({ qrAutomatico: false }) : pedir<{ qrAutomatico: boolean }>('/pagos')
+
+/** Crea el QR de este pedido, o devuelve el que sigue vigente. Solo existe con servidor. */
+export const crearCobro = (id: string) => pedir<Cobro>(`/reservas/${id}/cobro`, json('POST'))
+
+export const getCobro = (id: string) => pedir<Cobro>(`/reservas/${id}/cobro`)
+
 export const pagarAlRecoger = (id: string) =>
   USAR_LOCAL ? local.pagarAlRecoger(id) : pedir<ReservaConBolsa>(`/reservas/${id}/efectivo`, json('PATCH'))
 
@@ -118,14 +133,53 @@ export const entrarVendedor = (pin: string) =>
 export const getPublicaciones = () =>
   USAR_LOCAL ? local.getPublicaciones() : pedir<Publicacion[]>('/publicaciones')
 
-export const crearPublicacion = (datos: Omit<Publicacion, 'id' | 'vendidas' | 'estado'>) =>
+/** Lo que publicó otros días, para volver a publicarlo sin escribirlo de nuevo. */
+export const getPublicacionesDeAntes = () =>
+  USAR_LOCAL ? local.getPublicacionesDeAntes() : pedir<Publicacion[]>('/publicaciones/anteriores')
+
+export const crearPublicacion = (datos: NuevaPublicacion) =>
   USAR_LOCAL ? local.crearPublicacion(datos) : pedir<Publicacion>('/publicaciones', json('POST', datos))
+
+/** La saca de la venta. Los pedidos que ya le hicieron siguen en pie. */
+export const quitarPublicacion = (id: string) =>
+  USAR_LOCAL ? local.quitarPublicacion(id) : pedir<void>(`/publicaciones/${id}`, json('DELETE'))
+
+export const getMiCuenta = () => (USAR_LOCAL ? local.getMiCuenta() : pedir<MiCuenta>('/vendedor/cuenta'))
 
 export const getPedidosVendedor = () =>
   USAR_LOCAL ? local.getPedidosVendedor() : pedir<ReservaConBolsa[]>('/vendedor/pedidos')
 
-export const entregarPedido = (id: string) =>
-  USAR_LOCAL ? local.entregarPedido(id) : pedir<ReservaConBolsa>(`/vendedor/pedidos/${id}/entregar`, json('PATCH'))
+/** `enEfectivo` solo hace falta si pidió pagar con QR y el banco no lo confirmó. */
+export const entregarPedido = (id: string, enEfectivo?: boolean) =>
+  USAR_LOCAL
+    ? local.entregarPedido(id, enEfectivo)
+    : pedir<ReservaConBolsa>(`/vendedor/pedidos/${id}/entregar`, json('PATCH', { enEfectivo }))
+
+/** "No lo tengo": cierra el pedido y, si estaba pagado, se le devuelve todo al vecino. */
+export const rechazarPedido = (id: string) =>
+  USAR_LOCAL ? local.rechazarPedido(id) : pedir<ReservaConBolsa>(`/vendedor/pedidos/${id}/no-tengo`, json('PATCH'))
+
+// ------------------------------------------------------------------- equipo
+
+// Sin versión de demostración: las cuentas solo existen donde hay base de datos.
+const conClave = (clave: string) => ({ headers: { 'X-Caserita-Clave': clave } })
+
+export const getCuentas = (clave: string) => pedir<Cuentas>('/admin/cuentas', conClave(clave))
+
+export const saldarCuenta = (clave: string, vendedorId: string, pedidos: string[]) =>
+  pedir<{ netoCentavos: number }>(`/admin/cuentas/${vendedorId}/saldar`, { ...json('POST', { pedidos }), ...conClave(clave) })
+
+export const anotarDevolucion = (clave: string, id: string) =>
+  pedir<{ ok: true }>(`/admin/devoluciones/${id}/hecha`, { ...json('POST'), ...conClave(clave) })
+
+export const getCaseras = (clave: string) => pedir<Casera[]>('/admin/caseras', conClave(clave))
+
+/** Agrega una casera o, con `id`, corrige los datos de una que ya está. */
+export const guardarCasera = (clave: string, datos: DatosCasera, id?: string) =>
+  pedir<Casera>(`/admin/caseras${id ? `/${id}` : ''}`, { ...json(id ? 'PUT' : 'POST', datos), ...conClave(clave) })
+
+export const cambiarCasera = (clave: string, id: string, cambios: { activo?: boolean; codigoNuevo?: true }) =>
+  pedir<Casera>(`/admin/caseras/${id}`, { ...json('PATCH', cambios), ...conClave(clave) })
 
 // --------------------------------------------------------------------- demo
 

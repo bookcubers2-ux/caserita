@@ -40,6 +40,9 @@ export interface Botones {
   inline_keyboard: { text: string; callback_data?: string; url?: string }[][]
 }
 
+/** Lo que escriben las personas puede traer "<" o "&": sin esto Telegram rechaza el mensaje entero. */
+export const limpio = (texto: string) => texto.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
 export async function enviarMensaje(texto: string, botones?: Botones): Promise<number | null> {
   const r = await llamar(
     'sendMessage',
@@ -73,12 +76,9 @@ export async function responderCallback(id: string, texto: string): Promise<void
   await llamar('answerCallbackQuery', JSON.stringify({ callback_query_id: id, text: texto }))
 }
 
-/** Quita los botones de un mensaje ya atendido para que no se toque dos veces. */
-export async function quitarBotones(chatId: string | number, messageId: number): Promise<void> {
-  await llamar(
-    'editMessageReplyMarkup',
-    JSON.stringify({ chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }),
-  )
+/** Cambia los botones de un mensaje. Sin botones, los quita: así uno ya atendido no se toca dos veces. */
+export async function cambiarBotones(chatId: string | number, messageId: number, botones: Botones = { inline_keyboard: [] }): Promise<void> {
+  await llamar('editMessageReplyMarkup', JSON.stringify({ chat_id: chatId, message_id: messageId, reply_markup: botones }))
 }
 
 export async function registrarWebhook(url: string, secreto: string): Promise<Record<string, unknown>> {

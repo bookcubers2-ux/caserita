@@ -1,16 +1,15 @@
 ﻿import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ChevronRight, CircleHelp, LogOut, MapPin, Phone, RotateCcw, Store, UserRound, Wallet } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ChevronRight, CircleHelp, LogOut, MapPin, Phone, RotateCcw, ScrollText, Store, UserRound } from 'lucide-react'
+import { WHATSAPP_CASERITA } from '../data/contacto'
+import { enlaceWhatsApp } from '../lib/celular'
 import { useStore, useUsuario } from '../store'
 import { useTitulo } from '../lib/useTitulo'
 import { modoDemo } from '../services/api'
 import Logotipo from '../components/Logotipo'
 import { Button, LinkButton, RoleSwitch } from '../components/ui'
 
-const OPCIONES = [
-  { Icon: Wallet, label: 'Pagos: QR de Caserita o efectivo al recoger' },
-  { Icon: CircleHelp, label: 'Ayuda y contacto por WhatsApp' },
-]
+const OPCION = 'tap flex w-full items-center gap-3 border-b border-border px-4 py-3.5 text-left last:border-b-0 hover:bg-surface'
 
 export default function Perfil() {
   const { rol, setRol, mostrarToast, reiniciarDemo, guardarUsuario, sesion, salirVendedor } = useStore()
@@ -33,6 +32,8 @@ export default function Perfil() {
     try {
       await guardarUsuario({ nombre: nombre.trim(), telefono: telefono.trim() })
       mostrarToast('Datos guardados')
+    } catch {
+      // el aviso ya salió
     } finally {
       setGuardando(false)
     }
@@ -59,7 +60,7 @@ export default function Perfil() {
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Tu nombre y celular los ve solo la casera, para saber a quién entrega.
+              Tu nombre y tu celular los ven la casera que te entrega y el equipo de Caserita.
             </p>
             <label className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4">
               <UserRound className="size-5 shrink-0 text-brand-dark" aria-hidden />
@@ -132,18 +133,18 @@ export default function Perfil() {
           </section>
 
           <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-            {OPCIONES.map(({ Icon, label }) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => mostrarToast('Escríbenos por WhatsApp y te ayudamos')}
-                className="tap flex w-full items-center gap-3 border-b border-border px-4 py-3.5 text-left last:border-b-0 hover:bg-surface"
-              >
-                <Icon className="size-5 shrink-0 text-brand-dark" aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{label}</span>
+            <Link to="/reglas" className={OPCION}>
+              <ScrollText className="size-5 shrink-0 text-brand-dark" aria-hidden />
+              <span className="min-w-0 flex-1 text-sm font-semibold text-ink">Reglas: pagos, recojo y devoluciones</span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </Link>
+            {WHATSAPP_CASERITA && (
+              <a href={enlaceWhatsApp(WHATSAPP_CASERITA, 'Hola, necesito ayuda con Caserita.')} target="_blank" rel="noreferrer" className={OPCION}>
+                <CircleHelp className="size-5 shrink-0 text-brand-dark" aria-hidden />
+                <span className="min-w-0 flex-1 text-sm font-semibold text-ink">Ayuda por WhatsApp</span>
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              </button>
-            ))}
+              </a>
+            )}
           </section>
 
           <div className="space-y-3 lg:max-w-sm">

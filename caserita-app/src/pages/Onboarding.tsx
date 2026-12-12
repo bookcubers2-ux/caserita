@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { HandCoins, ShoppingBasket, Store } from 'lucide-react'
+import { PRECIO_MIN } from '../data/precios'
 import { useStore } from '../store'
 import { useTitulo } from '../lib/useTitulo'
 import Logotipo from '../components/Logotipo'
@@ -17,12 +18,12 @@ const PASOS = [
     Icon: HandCoins,
     titulo: 'A mitad de precio',
     texto:
-      'Comida del día desde Bs 7. Ves qué es antes de reservar y pagás al recoger, en efectivo o con QR Simple.',
+      `Comida del día desde Bs ${PRECIO_MIN}. Antes de reservar ves qué es, cuánto cuesta y hasta qué hora se recoge.`,
   },
   {
     Icon: Store,
     titulo: 'Publica en un toque',
-    texto: '¿Tienes un negocio? Publica tu excedente en segundos o mándanos un WhatsApp.',
+    texto: '¿Tienes un puesto? Publica lo que te sobró en segundos y véndelo antes de cerrar.',
   },
 ]
 

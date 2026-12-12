@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { KeyRound, Store } from 'lucide-react'
+import { WHATSAPP_CASERITA } from '../data/contacto'
+import { enlaceWhatsApp } from '../lib/celular'
 import { useStore } from '../store'
 import { Button } from './ui'
 
+const NUMEROS = 6
+
 /**
- * Puerta del panel de la casera: entra con el código de 4 números de su
- * puesto (va impreso en su cartel). No hay usuarios ni contraseñas que
- * recordar: un puesto, un código.
+ * Puerta del panel de la casera: entra con el código de su puesto, que le manda el
+ * equipo por WhatsApp. No hay usuarios ni contraseñas que recordar: un puesto, un código.
  */
 export default function EntrarPuesto({ onEntro }: { onEntro?: () => void }) {
   const { entrarVendedor } = useStore()
@@ -15,7 +18,7 @@ export default function EntrarPuesto({ onEntro }: { onEntro?: () => void }) {
 
   const entrar = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (pin.length < 4) return
+    if (pin.length < NUMEROS) return
     setEnviando(true)
     try {
       await entrarVendedor(pin)
@@ -35,7 +38,7 @@ export default function EntrarPuesto({ onEntro }: { onEntro?: () => void }) {
         </span>
         <h2 className="mt-3 text-lg font-extrabold text-ink">Entra a tu puesto</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Escribe el código de 4 números que está en tu cartel de Caserita.
+          Escribe el código de {NUMEROS} números que te dio Caserita.
         </p>
       </div>
 
@@ -45,21 +48,33 @@ export default function EntrarPuesto({ onEntro }: { onEntro?: () => void }) {
           <KeyRound className="size-5 shrink-0 text-brand-dark" aria-hidden />
           <input
             value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, NUMEROS))}
             inputMode="numeric"
             autoComplete="one-time-code"
-            placeholder="• • • •"
-            className="min-h-14 w-full bg-transparent text-center font-mono text-3xl font-extrabold tracking-[0.5em] text-ink placeholder:tracking-[0.3em] placeholder:text-border focus:outline-none"
+            placeholder="••••••"
+            className="min-h-14 w-full bg-transparent text-center font-mono text-3xl font-extrabold tracking-[0.25em] text-ink placeholder:text-border focus:outline-none"
           />
         </div>
       </label>
 
-      <Button full type="submit" disabled={pin.length < 4 || enviando}>
+      <Button full type="submit" disabled={pin.length < NUMEROS || enviando}>
         {enviando ? 'Entrando…' : 'Entrar'}
       </Button>
 
       <p className="text-center text-xs text-muted-foreground">
-        ¿No tienes código? Escríbenos por WhatsApp y te registramos en tu puesto.
+        ¿No tienes código?{' '}
+        {WHATSAPP_CASERITA ? (
+          <a
+            href={enlaceWhatsApp(WHATSAPP_CASERITA, 'Hola, tengo un puesto y quiero vender en Caserita.')}
+            target="_blank"
+            rel="noreferrer"
+            className="font-bold text-brand underline underline-offset-2"
+          >
+            Escríbenos por WhatsApp
+          </a>
+        ) : (
+          'Pídeselo al equipo de Caserita.'
+        )}
       </p>
     </form>
   )

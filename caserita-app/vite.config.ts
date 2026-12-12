@@ -12,7 +12,7 @@ export default defineConfig({
         name: 'Caserita · Comida rescatada en Santa Cruz',
         short_name: 'Caserita',
         description:
-          'Rescatá comida en buen estado a mitad de precio en Santa Cruz de la Sierra. Ves qué comprás antes de reservar.',
+          'Rescata comida en buen estado a mitad de precio en Santa Cruz de la Sierra. Ves qué compras antes de reservar.',
         lang: 'es-BO',
         start_url: '/',
         scope: '/',
@@ -64,10 +64,13 @@ export default defineConfig({
           },
           {
             // La API se consulta primero por red; si no hay, responde la copia.
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+            // Las cuentas del equipo y los QR de cada pedido nunca se guardan: uno viejo haría pagar dos veces.
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/admin/') && !url.pathname.endsWith('/cobro'),
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'api',
+              // Cambiar el número si cambia la forma de las respuestas: así no se lee una copia vieja.
+              cacheName: 'api-2',
               networkTimeoutSeconds: 4,
               expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 },
               cacheableResponse: { statuses: [0, 200] },

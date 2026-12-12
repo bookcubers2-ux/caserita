@@ -1,9 +1,11 @@
 ﻿import { useState } from 'react'
-import { Check, Loader, PackageCheck, QrCode, Star, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Check, Loader, MapPin, PackageCheck, QrCode, RotateCcw, Star, X } from 'lucide-react'
 import type { EstadoPago, ReservaConBolsa } from '../types'
 import { useSondeo, useStore, useUsuario } from '../store'
+import { explicarPedido } from '../lib/explicarPedido'
 import { useTitulo } from '../lib/useTitulo'
-import { ETIQUETA_ESTADO, INTERVALO_SONDEO_MS } from '../services/pago'
+import { ETIQUETA_ESTADO, hayQrPara, INTERVALO_SONDEO_MS } from '../services/pago'
 import ModalPagoQr from '../components/ModalPagoQr'
 import Calificar from '../components/Calificar'
 import Foto from '../components/Foto'
@@ -16,12 +18,6 @@ const CHIP_PAGO: Record<EstadoPago, string> = {
   rechazado: 'bg-card text-destructive ring-1 ring-border',
 }
 
-const ESTADO: Record<string, { texto: string; clase: string }> = {
-  activa: { texto: 'Por recoger', clase: 'bg-brand text-primary-foreground' },
-  entregada: { texto: 'Entregado', clase: 'bg-surface text-muted-foreground' },
-  cancelada: { texto: 'Cancelado', clase: 'bg-surface text-muted-foreground' },
-}
-
 interface Acciones {
   onPagar: (r: ReservaConBolsa) => void
   onCancelar: (r: ReservaConBolsa) => void
@@ -30,33 +26,53 @@ interface Acciones {
 }
 
 function Fila({ reserva, onPagar, onCancelar, onRecogida, onCalificar }: { reserva: ReservaConBolsa } & Acciones) {
+  const { qrAutomatico } = useStore()
   if (!reserva.bolsa) return null
+  const { bolsa } = reserva
+  const { corto, detalle } = explicarPedido(reserva)
   const activa = reserva.estado === 'activa'
   const entregada = reserva.estado === 'entregada'
   const pagado = reserva.estadoPago === 'pagado'
   const verificando = reserva.estadoPago === 'verificando'
-  const estado = ESTADO[reserva.estado] ?? ESTADO.activa
+  const faltaPagar = activa && Boolean(reserva.pagarHasta)
+  const puedeAbrirPago = activa && !pagado && (faltaPagar || verificando || hayQrPara(reserva.total, qrAutomatico))
+  // La casera lo entregó y nadie lo anotó: con esto igual puede calificarla.
+  const puedeHaberRecogido = (activa && !faltaPagar) || reserva.estado === 'sin_recoger'
+  const seCayo = reserva.estado === 'cancelada' || reserva.estado === 'vencida'
 
   return (
     <div className="flex gap-3 rounded-2xl border border-border bg-card p-3 shadow-card">
-      <Foto src={reserva.bolsa.imagen} alt={reserva.bolsa.titulo} className="size-16 shrink-0 rounded-xl object-cover" />
+      <Foto src={bolsa.imagen} alt={bolsa.titulo} className="size-16 shrink-0 rounded-xl object-cover" />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="min-w-0 truncate text-sm font-bold text-ink">{reserva.bolsa.vendedor.nombre}</h3>
-          <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${estado.clase}`}>{estado.texto}</span>
+          <h3 className="min-w-0 truncate text-sm font-bold text-ink">{bolsa.vendedor.nombre}</h3>
+          <span
+            className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
+              !activa
+                ? 'bg-surface text-muted-foreground'
+                : faltaPagar || verificando
+                  ? 'bg-ambar-soft text-ambar-ink'
+                  : 'bg-brand text-primary-foreground'
+            }`}
+          >
+            {corto}
+          </span>
         </div>
 
         <p className="truncate text-xs text-muted-foreground">
-          {reserva.bolsa.titulo} · {reserva.fecha} · Bs {reserva.total}
+          {bolsa.titulo} · {reserva.fecha} · Bs {reserva.total}
         </p>
+        {!entregada && <p className="mt-1 text-xs font-semibold text-ink">{detalle}</p>}
 
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
           <span className="font-mono text-sm font-extrabold tracking-widest text-brand-dark">{reserva.codigo}</span>
-          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${CHIP_PAGO[reserva.estadoPago]}`}>
-            {pagado && <Check className="size-3" aria-hidden />}
-            {verificando && <Loader className="size-3 animate-spin" aria-hidden />}
-            {reserva.metodoPago === 'efectivo' && reserva.estadoPago === 'pendiente' ? 'Pagas al recoger' : ETIQUETA_ESTADO[reserva.estadoPago]}
-          </span>
+          {((activa && !faltaPagar) || entregada) && (
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${CHIP_PAGO[reserva.estadoPago]}`}>
+              {pagado && <Check className="size-3" aria-hidden />}
+              {verificando && <Loader className="size-3 animate-spin" aria-hidden />}
+              {reserva.metodoPago === 'efectivo' && reserva.estadoPago === 'pendiente' ? 'Pagas al recoger' : ETIQUETA_ESTADO[reserva.estadoPago]}
+            </span>
+          )}
           {reserva.calificacion && (
             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-ambar-ink">
               <Star className="size-3 fill-ambar text-ambar" aria-hidden /> {reserva.calificacion.estrellas}/5
@@ -65,7 +81,7 @@ function Fila({ reserva, onPagar, onCancelar, onRecogida, onCalificar }: { reser
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-          {activa && !pagado && (
+          {puedeAbrirPago && (
             <button
               type="button"
               onClick={() => onPagar(reserva)}
@@ -75,25 +91,39 @@ function Fila({ reserva, onPagar, onCancelar, onRecogida, onCalificar }: { reser
               {verificando ? 'Ver pago' : reserva.estadoPago === 'rechazado' ? 'Volver a subir comprobante' : 'Pagar con QR'}
             </button>
           )}
-          {activa && (
-            <>
-              <button
-                type="button"
-                onClick={() => onRecogida(reserva)}
-                className="tap inline-flex min-h-9 items-center gap-1.5 rounded-full px-2 py-1.5 text-xs font-bold text-ink underline underline-offset-4"
-              >
-                <PackageCheck className="size-3.5" aria-hidden /> Ya lo recogí
-              </button>
-              {!pagado && (
-                <button
-                  type="button"
-                  onClick={() => onCancelar(reserva)}
-                  className="tap inline-flex min-h-9 items-center gap-1.5 rounded-full px-2 py-1.5 text-xs font-bold text-muted-foreground underline underline-offset-4 hover:text-destructive"
-                >
-                  <X className="size-3.5" aria-hidden /> Cancelar
-                </button>
-              )}
-            </>
+          {activa && !faltaPagar && (
+            <Link
+              to={`/reserva/${reserva.id}`}
+              className="tap inline-flex min-h-9 items-center gap-1.5 rounded-full px-2 py-1.5 text-xs font-bold text-ink underline underline-offset-4"
+            >
+              <MapPin className="size-3.5" aria-hidden /> Cómo llegar
+            </Link>
+          )}
+          {puedeHaberRecogido && (
+            <button
+              type="button"
+              onClick={() => onRecogida(reserva)}
+              className="tap inline-flex min-h-9 items-center gap-1.5 rounded-full px-2 py-1.5 text-xs font-bold text-ink underline underline-offset-4"
+            >
+              <PackageCheck className="size-3.5" aria-hidden /> Ya lo recogí
+            </button>
+          )}
+          {activa && !pagado && (
+            <button
+              type="button"
+              onClick={() => onCancelar(reserva)}
+              className="tap inline-flex min-h-9 items-center gap-1.5 rounded-full px-2 py-1.5 text-xs font-bold text-muted-foreground underline underline-offset-4 hover:text-destructive"
+            >
+              <X className="size-3.5" aria-hidden /> Cancelar
+            </button>
+          )}
+          {seCayo && bolsa.enVenta && bolsa.disponibles > 0 && (
+            <Link
+              to={`/bolsa/${bolsa.id}`}
+              className="tap inline-flex min-h-9 items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-xs font-bold text-primary-foreground"
+            >
+              <RotateCcw className="size-3.5" aria-hidden /> Reservar otra vez
+            </Link>
           )}
           {entregada && (
             <button
@@ -125,14 +155,16 @@ export default function Pedidos() {
 
   const acciones: Acciones = {
     onPagar: setPagando,
-    onCancelar: async (r) => {
-      await cancelarReserva(r.id)
-      mostrarToast(`Pedido ${r.codigo} cancelado`)
-    },
-    onRecogida: async (r) => {
-      await marcarRecogida(r.id)
-      mostrarToast(`¡Buen provecho! Ahora puedes calificar a ${r.bolsa?.vendedor.nombre ?? 'tu casera'}`)
-    },
+    onCancelar: (r) =>
+      cancelarReserva(r.id).then(
+        () => mostrarToast(`Pedido ${r.codigo} cancelado`),
+        () => undefined, // el aviso ya salió
+      ),
+    onRecogida: (r) =>
+      marcarRecogida(r.id).then(
+        () => mostrarToast(`¡Buen provecho! Ahora puedes calificar a ${r.bolsa?.vendedor.nombre ?? 'tu casera'}`),
+        () => undefined,
+      ),
     onCalificar: setCalificando,
   }
 
@@ -162,7 +194,7 @@ export default function Pedidos() {
         <div className="rounded-2xl border border-border bg-card p-8 text-center shadow-card">
           <p className="text-sm font-bold text-ink">Todavía no reservaste nada</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Cuando reserves algo vas a ver aquí tu código de retiro y el estado del pago.
+            Cuando reserves algo vas a ver aquí tu código de retiro y en qué va tu pedido.
           </p>
           <div className="mx-auto mt-4 max-w-xs">
             <LinkButton to="/" variant="brand">
@@ -194,7 +226,7 @@ export default function Pedidos() {
         </section>
       )}
 
-      {enModal && <ModalPagoQr reserva={enModal} onCerrar={() => setPagando(null)} />}
+      {enModal?.estado === 'activa' && <ModalPagoQr reserva={enModal} onCerrar={() => setPagando(null)} />}
       {enCalificar && <Calificar reserva={enCalificar} onCerrar={() => setCalificando(null)} />}
     </div>
   )

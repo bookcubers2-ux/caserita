@@ -7,8 +7,8 @@ export interface Vendedor {
   nombre: string
   tipo: string
   direccion: string
+  /** Promedio de las calificaciones. 0 = todavía nadie calificó. */
   rating: number
-  /** Cuántos vecinos ya calificaron a esta casera (0 = todavía usa el rating de arranque). */
   opiniones?: number
   /** Coordenadas reales (aproximadas) dentro de Santa Cruz de la Sierra. */
   lat: number
@@ -21,6 +21,7 @@ export interface Bolsa {
   titulo: string
   descripcion: string
   categoria: Categoria
+  /** Lo que cuesta normalmente. Igual a precioNuevo si la casera no lo dijo. */
   precioViejo: number
   precioNuevo: number
   recojoInicio: string
@@ -36,15 +37,21 @@ export interface Bolsa {
 
 export interface BolsaConVendedor extends Bolsa {
   vendedor: Vendedor
+  /** Momento en que termina el recojo: desde ahí ya no se vende. */
+  cierraEn: number
+  /** false = ya cerró, la casera la quitó o su puesto está en pausa. */
+  enVenta: boolean
 }
 
 /**
  * Vida de un pedido:
- * activa    = reservado, todavía no lo recogió
- * entregada = la casera (o el vecino) marcó que ya se entregó
- * cancelada = el vecino lo canceló antes de recoger
+ * activa      = reservado, todavía no lo recogió
+ * entregada   = la casera (o el vecino) marcó que ya se entregó
+ * cancelada   = lo canceló el vecino, la casera ("no lo tengo") o el equipo
+ * vencida     = eligió QR y no pagó a tiempo: la comida volvió a la venta
+ * sin_recoger = terminó el recojo y nadie vino; si al final viene, todavía se puede entregar
  */
-export type EstadoReserva = 'activa' | 'entregada' | 'cancelada'
+export type EstadoReserva = 'activa' | 'entregada' | 'cancelada' | 'vencida' | 'sin_recoger'
 
 /**
  * Vida del cobro:
@@ -54,6 +61,17 @@ export type EstadoReserva = 'activa' | 'entregada' | 'cancelada'
  * rechazado   = la captura no sirvió; puede volver a subir otra o pagar al recoger
  */
 export type EstadoPago = 'pendiente' | 'verificando' | 'pagado' | 'rechazado'
+
+/** El QR creado para un pedido, con su monto exacto. */
+export interface Cobro {
+  estado: 'creando' | 'pendiente' | 'procesando' | 'pagado' | 'vencido'
+  /** Imagen del QR, solo mientras se puede pagar. */
+  qr?: string
+  /** Cuánto le queda al QR. */
+  segundos?: number
+  /** true = clave de prueba: el QR no se puede pagar. */
+  prueba?: boolean
+}
 
 export interface Calificacion {
   estrellas: number
@@ -65,12 +83,17 @@ export interface Reserva {
   bolsaId: string
   codigo: string
   estado: EstadoReserva
+  canceladaPor?: 'vecino' | 'casera' | 'caserita'
   fecha: string
   creadaEn?: number
   total: number
   metodoPago: MetodoPago
   estadoPago: EstadoPago
+  /** Hasta cuándo se puede pagar con QR. Solo viene mientras falta pagar. */
+  pagarHasta?: number
   referenciaPago?: string
+  /** Lo que Caserita le devuelve al vecino por este pedido. */
+  devolucion?: { monto: number; hecha: boolean }
   nota?: string
   calificacion?: Calificacion
   /** Solo lo ve la casera en su panel. */
@@ -93,9 +116,12 @@ export interface Publicacion {
   categoria: Categoria
   cantidad: number
   precio: number
+  /** Lo que cuesta normalmente, si lo dijo. Es lo que sale tachado. */
+  precioNormal?: number
   horario: string
   vendidas: number
-  estado: 'activa' | 'agotada'
+  /** cerrada = terminó el recojo; quitada = la casera la sacó de la venta. */
+  estado: 'activa' | 'agotada' | 'cerrada' | 'quitada'
   /** Lo que el vendedor escribió del producto. Si falta, se usa la plantilla. */
   titulo?: string
   descripcion?: string
@@ -103,6 +129,8 @@ export interface Publicacion {
   /** true = bolsa sorpresa: el contenido no se revela hasta el retiro. */
   sorpresa?: boolean
 }
+
+export type NuevaPublicacion = Omit<Publicacion, 'id' | 'vendidas' | 'estado'>
 
 export interface Usuario {
   id: string
@@ -121,3 +149,68 @@ export interface SesionVendedor {
 }
 
 export type Rol = 'comprador' | 'vendedor'
+
+/** Lo que falta saldar con una casera. */
+interface Saldo {
+  ventasQr: number
+  ventasEfectivo: number
+  /** Positivo = Caserita le debe. Negativo = la casera debe su comisión de lo cobrado en efectivo. */
+  netoCentavos: number
+}
+
+/** Lo que la casera ve en su panel. */
+export interface MiCuenta extends Saldo {
+  comisionPct: number
+  ultimoPago?: { netoCentavos: number; fecha: string }
+}
+
+/** La misma cuenta como la ve el equipo. */
+export interface CuentaCasera extends Saldo {
+  vendedorId: string
+  nombre: string
+  /** Los pedidos que suman este monto: se saldan exactamente estos. */
+  pedidos: string[]
+  /** De esos, los que pagaron y nadie vino a recoger. */
+  sinRecoger: number
+  porEntregar: number
+  porRevisar: number
+}
+
+/** Dinero que hay que devolverle a un vecino. La transferencia se hace a mano. */
+export interface Devolucion {
+  id: string
+  monto: number
+  motivo: string
+  fecha: string
+  codigo: string
+  puesto: string
+  nombre: string
+  telefono: string
+  /** Abre WhatsApp con el mensaje ya escrito. Falta si no dejó un celular boliviano. */
+  whatsapp?: string
+}
+
+export interface Cuentas {
+  comisionPct: number
+  cuentas: CuentaCasera[]
+  devoluciones: Devolucion[]
+  historial: { id: string; nombre: string; pedidos: number; netoCentavos: number; fecha: string }[]
+}
+
+export interface DatosCasera {
+  nombre: string
+  tipo: string
+  direccion: string
+  telefono: string
+  lat: number
+  lng: number
+}
+
+/** Una casera como la administra el equipo. */
+export interface Casera extends DatosCasera {
+  id: string
+  /** Los 6 números con los que entra a su puesto. */
+  codigo: string
+  /** false = en pausa: no entra a su panel y su comida no se muestra. */
+  activo: boolean
+}

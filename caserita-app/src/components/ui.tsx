@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Gift, Leaf, Star } from 'lucide-react'
+import { descuento } from '../data/precios'
 
 const BTN_BASE =
   'tap inline-flex items-center justify-center gap-2 rounded-[14px] px-5 py-3 text-base font-bold transition-transform active:scale-[0.98] disabled:opacity-60 disabled:active:scale-100'
@@ -25,6 +26,11 @@ export function GhostButton({ full, className = '', ...rest }: BtnProps) {
   )
 }
 
+const ESTILO_ENLACE = {
+  brand: 'bg-brand text-primary-foreground shadow-lift hover:bg-brand-dark',
+  ghost: 'border border-border bg-card text-sm font-semibold text-ink hover:bg-brand-soft',
+}
+
 export function LinkButton({
   to,
   children,
@@ -34,14 +40,27 @@ export function LinkButton({
   children: ReactNode
   variant?: 'brand' | 'ghost'
 }) {
-  const style =
-    variant === 'brand'
-      ? 'bg-brand text-primary-foreground shadow-lift hover:bg-brand-dark'
-      : 'border border-border bg-card text-sm font-semibold text-ink hover:bg-brand-soft'
   return (
-    <Link to={to} className={`${BTN_BASE} w-full ${style}`}>
+    <Link to={to} className={`${BTN_BASE} w-full ${ESTILO_ENLACE[variant]}`}>
       {children}
     </Link>
+  )
+}
+
+/** Como LinkButton, pero abre otra app: WhatsApp o Google Maps. */
+export function EnlaceExterno({
+  href,
+  children,
+  variant = 'ghost',
+}: {
+  href: string
+  children: ReactNode
+  variant?: 'brand' | 'ghost'
+}) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className={`${BTN_BASE} w-full ${ESTILO_ENLACE[variant]}`}>
+      {children}
+    </a>
   )
 }
 
@@ -83,11 +102,24 @@ export function BackButton({ to }: { to: string }) {
 }
 
 export function Rating({ value }: { value: number }) {
+  // Sin calificaciones no se inventa una nota.
+  if (!value) return <span className="whitespace-nowrap text-sm font-semibold text-muted-foreground">Nuevo</span>
   return (
     <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink">
       <Star className="size-4 fill-ambar text-ambar" aria-hidden />
       {value}
       <span className="sr-only">de 5 estrellas</span>
+    </span>
+  )
+}
+
+/** Lo que cuesta normalmente, tachado. No sale si la casera no lo dijo. */
+export function PrecioAntes({ bolsa, className }: { bolsa: { precioViejo: number; precioNuevo: number }; className: string }) {
+  if (!descuento(bolsa)) return null
+  return (
+    <span className={`whitespace-nowrap text-muted-foreground line-through ${className}`}>
+      {/* El tachado no se escucha: sin esto un lector de pantalla diría dos precios seguidos. */}
+      <span className="sr-only">Antes </span>Bs {bolsa.precioViejo}
     </span>
   )
 }
@@ -102,6 +134,11 @@ export function EtiquetaSorpresa() {
       <Gift className="size-3.5" aria-hidden /> Sorpresa
     </span>
   )
+}
+
+/** Algo que conviene leer antes de seguir. */
+export function Nota({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <p className={`rounded-2xl bg-ambar-soft p-4 text-sm font-semibold text-ambar-ink ${className}`}>{children}</p>
 }
 
 export function EcoBadge({ texto }: { texto: string }) {
@@ -162,7 +199,7 @@ export function Toast({ mensaje }: { mensaje: string }) {
   return (
     <div
       role="status"
-      className="animate-rise fixed inset-x-0 bottom-24 z-50 mx-auto w-[min(22rem,calc(100vw-2rem))] rounded-2xl bg-ink px-4 py-3 text-center text-sm font-semibold text-background shadow-lift"
+      className="animate-rise fixed inset-x-0 bottom-24 z-[950] mx-auto w-[min(22rem,calc(100vw-2rem))] rounded-2xl bg-ink px-4 py-3 text-center text-sm font-semibold text-background shadow-lift"
     >
       {mensaje}
     </div>

@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Clock, MapPin } from 'lucide-react'
 import type { BolsaConVendedor } from '../types'
-import { useStore } from '../store'
+import { REFRESCO_MS, useSondeo, useStore } from '../store'
 import { useTitulo } from '../lib/useTitulo'
 import { useEsEscritorio } from '../lib/useMedia'
-import { ventanaDeRecojo } from '../lib/horarios'
+import { etiquetaRecojo } from '../lib/horarios'
 import MapaReal from '../components/MapaReal'
 import Foto from '../components/Foto'
-import { Rating, Skeleton } from '../components/ui'
+import SinBolsas from '../components/SinBolsas'
+import { PrecioAntes, Rating, Skeleton } from '../components/ui'
 
 /** Fila de la lista lateral de escritorio. */
 function FilaLista({
@@ -54,16 +55,19 @@ function FilaLista({
 }
 
 export default function Mapa() {
-  const { bolsas, mostrarToast } = useStore()
+  const { bolsas, cargando, mostrarToast } = useStore()
   const [elegidaId, setElegidaId] = useState<string | undefined>()
 
   useTitulo(
     'Mapa de bolsas en Santa Cruz · Caserita',
-    'Mirá en el mapa la comida disponible cerca de ti en Santa Cruz.',
+    'Mira en el mapa la comida disponible cerca de ti en Santa Cruz.',
   )
 
-  const seleccionadaId = elegidaId ?? bolsas[0]?.id
-  const seleccionada = bolsas.find((b) => b.id === seleccionadaId)
+  useSondeo(true, REFRESCO_MS)
+
+  // La elegida puede haber cerrado mientras se miraba el mapa.
+  const seleccionada = bolsas.find((b) => b.id === elegidaId) ?? bolsas[0]
+  const seleccionadaId = seleccionada?.id
   const esEscritorio = useEsEscritorio()
 
   // Se monta UNA sola versión: esconder la otra con CSS crearía un segundo
@@ -81,23 +85,23 @@ export default function Mapa() {
             </p>
           </div>
           <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 pb-6">
-            {bolsas.length === 0
-              ? [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[88px] rounded-2xl" />)
-              : bolsas.map((b) => (
-                  <FilaLista
-                    key={b.id}
-                    bolsa={b}
-                    activa={b.id === seleccionadaId}
-                    onElegir={() => setElegidaId(b.id)}
-                  />
-                ))}
+            {cargando && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[88px] rounded-2xl" />)}
+            {!cargando && bolsas.length === 0 && <SinBolsas />}
+            {bolsas.map((b) => (
+              <FilaLista
+                key={b.id}
+                bolsa={b}
+                activa={b.id === seleccionadaId}
+                onElegir={() => setElegidaId(b.id)}
+              />
+            ))}
           </div>
         </div>
 
         {/* Columna flexible: el mapa toma el alto sobrante con flex-1, no con
             un 100% que sobre un padre sin altura propia daría cero. */}
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {bolsas.length === 0 ? (
+          {cargando ? (
             <Skeleton className="min-h-0 flex-1 rounded-none" />
           ) : (
             <MapaReal
@@ -129,13 +133,10 @@ export default function Mapa() {
                   <Rating value={seleccionada.vendedor.rating} />
                 </span>
                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                  {ventanaDeRecojo(seleccionada.recojoInicio, seleccionada.recojoFin).etiqueta} ·{' '}
-                  {seleccionada.vendedor.direccion}
+                  {etiquetaRecojo(seleccionada)} · {seleccionada.vendedor.direccion}
                 </span>
                 <span className="mt-1 flex items-baseline gap-2">
-                  <span className="text-xs text-muted-foreground line-through">
-                    Bs {seleccionada.precioViejo}
-                  </span>
+                  <PrecioAntes bolsa={seleccionada} className="text-xs" />
                   <span className="text-base font-extrabold text-brand">
                     Bs {seleccionada.precioNuevo}
                   </span>
@@ -159,7 +160,7 @@ export default function Mapa() {
         </p>
 
         <div className="mt-4">
-          {bolsas.length === 0 ? (
+          {cargando ? (
             <Skeleton className="h-[420px] rounded-3xl" />
           ) : (
             <MapaReal
@@ -171,6 +172,12 @@ export default function Mapa() {
             />
           )}
         </div>
+
+        {!cargando && bolsas.length === 0 && (
+          <div className="mt-4">
+            <SinBolsas />
+          </div>
+        )}
 
         {seleccionada && (
           <Link
@@ -194,9 +201,7 @@ export default function Mapa() {
               </p>
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-xs text-muted-foreground line-through">
-                    Bs {seleccionada.precioViejo}
-                  </span>
+                  <PrecioAntes bolsa={seleccionada} className="text-xs" />
                   <span className="text-base font-extrabold text-brand">
                     Bs {seleccionada.precioNuevo}
                   </span>

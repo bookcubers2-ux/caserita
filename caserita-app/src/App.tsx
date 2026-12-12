@@ -15,6 +15,9 @@ import Perfil from './pages/Perfil'
 import Vendedor from './pages/Vendedor'
 import VendedorHoy from './pages/VendedorHoy'
 import VendedorPedidos from './pages/VendedorPedidos'
+import Cuentas from './pages/Cuentas'
+import Caseras from './pages/Caseras'
+import Reglas from './pages/Reglas'
 import NoEncontrado from './pages/NoEncontrado'
 
 /**
@@ -34,13 +37,15 @@ function Shell({ conNav = false }: { conNav?: boolean }) {
   )
 }
 
+/** Aquí se llega con un motivo: la casera a su panel, el equipo a sus cuentas o alguien que quiere leer las reglas. */
+const SIN_TOUR = /^\/(onboarding|vendedor|cuentas|caseras|reglas)(\/|$)/
+
 /** La primera visita entra por el tour; despues nunca mas estorba. */
 function GuardiaOnboarding({ children }: { children: React.ReactNode }) {
   const { vistoOnboarding } = useStore()
   const { pathname } = useLocation()
 
-  // La casera que entra directo a su panel no necesita el tour del comprador.
-  if (!vistoOnboarding && pathname !== '/onboarding' && !pathname.startsWith('/vendedor')) {
+  if (!vistoOnboarding && !SIN_TOUR.test(pathname)) {
     return <Navigate to="/onboarding" replace />
   }
   return <>{children}</>
@@ -87,6 +92,9 @@ export default function App() {
             <Route path="/vendedor" element={<Vendedor />} />
             <Route path="/vendedor/hoy" element={<VendedorHoy />} />
             <Route path="/vendedor/pedidos" element={<VendedorPedidos />} />
+            <Route path="/cuentas" element={<Cuentas />} />
+            <Route path="/caseras" element={<Caseras />} />
+            <Route path="/reglas" element={<Reglas />} />
             <Route path="/delivery/:id" element={<Navigate to="/pedidos" replace />} />
           </Route>
 

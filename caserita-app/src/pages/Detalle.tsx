@@ -2,22 +2,27 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Banknote, Clock, Leaf, Phone, QrCode, Star, UserRound } from 'lucide-react'
 import type { MetodoPago, Opinion } from '../types'
-import { useStore } from '../store'
+import { REFRESCO_MS, useSondeo, useStore } from '../store'
+import { celularDe } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
 import { getOpiniones } from '../services/api'
+import { hayQrPara } from '../services/pago'
+import { plural } from '../lib/texto'
 import { useTitulo } from '../lib/useTitulo'
-import { ventanaDeRecojo } from '../lib/horarios'
+import { alcanzaParaQr, etiquetaRecojo, minutosParaCerrar, MINUTOS_PARA_PAGAR } from '../lib/horarios'
+import { descuento } from '../data/precios'
 import { TEXTO_SORPRESA } from '../data/seed'
 import Foto from '../components/Foto'
-import { descuento } from '../components/BolsaCard'
-import { BackButton, Button, EtiquetaSorpresa, Rating, Skeleton } from '../components/ui'
+import { BackButton, Button, EtiquetaSorpresa, Nota, PrecioAntes, Rating, Skeleton } from '../components/ui'
 import NoEncontrado from './NoEncontrado'
+
+const YA_NO_SE_VENDE = 'Esta comida ya no está a la venta'
 
 export default function Detalle() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { bolsaPorId, reservar: crear, cargando, mostrarToast } = useStore()
-  const [metodo, setMetodo] = useState<MetodoPago>('qr')
+  const { bolsaPorId, reservar: crear, cargando, mostrarToast, qrAutomatico } = useStore()
+  const [metodoElegido, setMetodo] = useState<MetodoPago>('qr')
   const [enviando, setEnviando] = useState(false)
   const [datos] = useState(() => datosCliente())
   const [nombre, setNombre] = useState(datos.nombre)
@@ -43,10 +48,11 @@ export default function Detalle() {
       ? `${bolsa.vendedor.nombre} · ${bolsa.titulo} · Caserita`
       : cargando
         ? 'Cargando bolsa · Caserita'
-        : 'Página no encontrada · Caserita',
+        : `${YA_NO_SE_VENDE} · Caserita`,
     // Con una bolsa sorpresa el contenido tampoco se filtra por la meta.
     bolsa?.sorpresa ? TEXTO_SORPRESA : bolsa?.descripcion,
   )
+  useSondeo(true, REFRESCO_MS)
 
   if (cargando) {
     return (
@@ -58,23 +64,32 @@ export default function Detalle() {
     )
   }
 
-  if (!bolsa) return <NoEncontrado />
+  if (!bolsa) {
+    return <NoEncontrado titulo={YA_NO_SE_VENDE} texto="Cada publicación es solo del día. Mira qué hay ahora en Santa Cruz." />
+  }
 
   const agotada = bolsa.disponibles <= 0
-  const ventana = ventanaDeRecojo(bolsa.recojoInicio, bolsa.recojoFin)
+  const minutos = minutosParaCerrar(bolsa.cierraEn)
+  const alcanza = alcanzaParaQr(bolsa.cierraEn)
+  // Sin QR automático ni un QR fijo para este precio solo queda el efectivo.
+  const hayQr = alcanza && hayQrPara(bolsa.precioNuevo, qrAutomatico)
+  const metodo: MetodoPago = hayQr ? metodoElegido : 'efectivo'
 
-  const faltanDatos = !nombre.trim()
+  /** Avisa qué falta y lleva al casillero. */
+  const pedirDato = (casillero: string, aviso: string) => {
+    mostrarToast(aviso)
+    document.getElementById(casillero)?.focus()
+  }
 
   const reservar = async () => {
-    if (faltanDatos) {
-      mostrarToast('Dinos tu nombre para que la casera sepa a quién entregar')
-      document.getElementById('nombre-cliente')?.focus()
-      return
-    }
+    if (!nombre.trim()) return pedirDato('nombre-cliente', 'Dinos tu nombre para que la casera sepa a quién entregar')
+    if (metodo === 'qr' && !celularDe(telefono)) return pedirDato('celular-cliente', 'Para pagar con QR escribe tu celular de 8 números')
     setEnviando(true)
     try {
       const reserva = await crear(bolsa.id, metodo, { nombre: nombre.trim(), telefono: telefono.trim() })
       navigate(metodo === 'qr' ? `/pago/${reserva.id}` : `/reserva/${reserva.id}`)
+    } catch {
+      // El aviso ya salió y la pantalla ya muestra cómo quedó.
     } finally {
       setEnviando(false)
     }
@@ -109,8 +124,14 @@ export default function Detalle() {
           <div className="absolute left-3 top-4 lg:hidden">
             <BackButton to="/" />
           </div>
-          <span className="absolute right-3 top-4 rounded-full bg-naranja px-3 py-1.5 text-sm font-extrabold text-ink lg:right-4">
-            -{descuento(bolsa)}%
+          {descuento(bolsa) > 0 && (
+            <span className="absolute right-3 top-4 rounded-full bg-naranja px-3 py-1.5 text-sm font-extrabold text-ink lg:right-4">
+              -{descuento(bolsa)}%
+            </span>
+          )}
+          {/* Las caseras eligen entre fotos ya hechas: que nadie crea que es la de su bolsa. */}
+          <span className="absolute bottom-4 right-4 rounded-full bg-ink/60 px-2.5 py-1 text-xs font-semibold text-background backdrop-blur">
+            Foto de referencia
           </span>
           <span
             className={`absolute bottom-4 left-4 rounded-full px-3 py-1.5 text-sm font-bold backdrop-blur ${
@@ -133,9 +154,9 @@ export default function Detalle() {
             </div>
             <div className="text-right">
               <Rating value={bolsa.vendedor.rating} />
-              <p className="text-[11px] text-muted-foreground">
-                {bolsa.vendedor.opiniones ? `${bolsa.vendedor.opiniones} ${bolsa.vendedor.opiniones === 1 ? 'opinión' : 'opiniones'}` : 'puesto nuevo'}
-              </p>
+              {Boolean(bolsa.vendedor.opiniones) && (
+                <p className="text-[11px] text-muted-foreground">{plural(bolsa.vendedor.opiniones!, 'opinión', 'opiniones')}</p>
+              )}
             </div>
           </div>
 
@@ -150,9 +171,7 @@ export default function Detalle() {
           </div>
 
           <div className="flex items-baseline gap-2">
-            <span className="text-base text-muted-foreground line-through">
-              Bs {bolsa.precioViejo}
-            </span>
+            <PrecioAntes bolsa={bolsa} className="text-base" />
             <span className="text-3xl font-extrabold text-brand lg:text-4xl">
               Bs {bolsa.precioNuevo}
             </span>
@@ -162,9 +181,13 @@ export default function Detalle() {
             <Clock className="size-5 shrink-0 text-brand-dark" aria-hidden />
             <div className="min-w-0">
               <p className="text-sm font-bold text-ink">
-                Recoge {ventana.etiqueta.toLowerCase()}
+                Recoge {etiquetaRecojo(bolsa).toLowerCase()}
               </p>
-              <p className="text-xs text-muted-foreground">Llega dentro de la ventana de recojo</p>
+              <p className={`text-xs ${minutos < 60 ? 'font-bold text-ambar-ink' : 'text-muted-foreground'}`}>
+                {minutos < 60
+                  ? `${minutos === 1 ? 'Queda' : 'Quedan'} ${plural(minutos, 'minuto', 'minutos')} para recoger`
+                  : 'Llega dentro de ese horario'}
+              </p>
             </div>
           </div>
 
@@ -177,21 +200,25 @@ export default function Detalle() {
 
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-ink">¿Cómo quieres pagar?</h2>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                aria-pressed={metodo === 'qr'}
-                onClick={() => setMetodo('qr')}
-                className={`tap flex flex-col items-start gap-2 rounded-2xl border p-4 text-left transition-colors ${
-                  metodo === 'qr'
-                    ? 'border-brand bg-brand-soft'
-                    : 'border-border bg-card hover:bg-surface'
-                }`}
-              >
-                <QrCode className="size-6 text-brand-dark" aria-hidden />
-                <span className="text-sm font-bold text-ink">QR</span>
-                <span className="text-xs text-muted-foreground">Pagas desde tu banco y subes la captura</span>
-              </button>
+            <div className={`grid gap-3 ${hayQr ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {hayQr && (
+                <button
+                  type="button"
+                  aria-pressed={metodo === 'qr'}
+                  onClick={() => setMetodo('qr')}
+                  className={`tap flex flex-col items-start gap-2 rounded-2xl border p-4 text-left transition-colors ${
+                    metodo === 'qr'
+                      ? 'border-brand bg-brand-soft'
+                      : 'border-border bg-card hover:bg-surface'
+                  }`}
+                >
+                  <QrCode className="size-6 text-brand-dark" aria-hidden />
+                  <span className="text-sm font-bold text-ink">QR</span>
+                  <span className="text-xs text-muted-foreground">
+                    {qrAutomatico ? 'Pagas desde tu banco y se confirma solo' : 'Pagas desde tu banco y subes la captura'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 aria-pressed={metodo === 'efectivo'}
@@ -207,11 +234,23 @@ export default function Detalle() {
                 <span className="text-xs text-muted-foreground">Pagas cuando recoges</span>
               </button>
             </div>
+            {!alcanza && !agotada && <p className="text-xs text-muted-foreground">Falta poco para que termine el recojo: solo se puede pagar en efectivo.</p>}
+            <Nota>
+              {metodo === 'qr'
+                ? `Tienes ${MINUTOS_PARA_PAGAR} minutos para pagar. Si pagas y no vienes a recoger, el dinero no se devuelve.`
+                : 'Si al final no puedes ir, cancela antes: así otro vecino aprovecha la comida.'}{' '}
+              <Link to="/reglas" className="underline underline-offset-2">
+                Ver las reglas
+              </Link>
+            </Nota>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-ink">¿A nombre de quién?</h2>
-            <p className="text-xs text-muted-foreground">La casera lo ve para saber a quién entregar. Se guarda en tu celular.</p>
+            <p className="text-xs text-muted-foreground">
+              La casera lo ve para saber a quién entregar.
+              {metodo === 'qr' && ' Tu celular sirve para devolverte el dinero si ella no tiene tu pedido.'}
+            </p>
             <label className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4">
               <UserRound className="size-5 shrink-0 text-brand-dark" aria-hidden />
               <input
@@ -226,9 +265,10 @@ export default function Detalle() {
             <label className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4">
               <Phone className="size-5 shrink-0 text-brand-dark" aria-hidden />
               <input
+                id="celular-cliente"
                 value={telefono}
                 onChange={(e) => setTelefono(e.target.value.slice(0, 30))}
-                placeholder="Tu celular (opcional)"
+                placeholder={metodo === 'qr' ? 'Tu celular' : 'Tu celular (opcional)'}
                 inputMode="tel"
                 autoComplete="tel"
                 className="min-h-12 w-full bg-transparent text-sm font-semibold text-ink placeholder:text-muted-foreground focus:outline-none"

@@ -1,13 +1,22 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Receipt } from 'lucide-react'
-import type { Categoria } from '../types'
+import type { Categoria, Publicacion } from '../types'
+import { WHATSAPP_CASERITA } from '../data/contacto'
 import { CATEGORIAS, FOTOS_DISPONIBLES, PLANTILLA_POR_CATEGORIA, TEXTO_SORPRESA } from '../data/seed'
+import { COMISION_PCT, ERROR_PRECIO_NORMAL, PRECIO_MAX, PRECIO_MIN, precioNormalValido, PRECIOS } from '../data/precios'
+import { getPublicacionesDeAntes } from '../services/api'
 import { useStore } from '../store'
+import { enlaceWhatsApp } from '../lib/celular'
+import { ERROR_HORARIO, horarioSugerido, leerHorario } from '../lib/horarios'
+import { bs } from '../lib/texto'
 import { useTitulo } from '../lib/useTitulo'
 import Foto from '../components/Foto'
 import EntrarPuesto from '../components/EntrarPuesto'
-import { Button, Chip, EtiquetaSorpresa, LinkButton, RoleSwitch } from '../components/ui'
+import { Button, Chip, EnlaceExterno, EtiquetaSorpresa, LinkButton, PrecioAntes, RoleSwitch } from '../components/ui'
+
+/** El servidor no acepta más que esto en una sola publicación. */
+const CANTIDAD_MAX = 200
 
 export default function Vendedor() {
   const navigate = useNavigate()
@@ -24,8 +33,25 @@ export default function Vendedor() {
   const [sorpresa, setSorpresa] = useState(false)
   const [cantidad, setCantidad] = useState(5)
   const [precio, setPrecio] = useState(12)
-  const [horario, setHorario] = useState('18:00-19:00')
+  /** Lo que cuesta normalmente, como lo escribe. Vacío = no lo dijo. */
+  const [antes, setAntes] = useState('')
+  const [{ inicio, fin }, setHoras] = useState(() => horarioSugerido())
   const [enviando, setEnviando] = useState(false)
+  const [deAntes, setDeAntes] = useState<Publicacion[]>([])
+
+  useEffect(() => {
+    if (!sesion) return
+    let vivo = true
+    getPublicacionesDeAntes()
+      .then((p) => vivo && setDeAntes(p))
+      .catch(() => undefined) // es solo un atajo: sin él se llena el formulario a mano
+    return () => {
+      vivo = false
+    }
+  }, [sesion])
+
+  const horario = `${inicio}-${fin}`
+  const precioNormal = antes ? Number(antes) : undefined
 
   const tituloLimpio = titulo.trim()
   const descripcionLimpia = descripcion.trim()
@@ -34,6 +60,19 @@ export default function Vendedor() {
   const elegirCategoria = (c: Categoria) => {
     setCategoria(c)
     setImagen(PLANTILLA_POR_CATEGORIA[c].imagen)
+  }
+
+  /** Llena el formulario con algo que ya vendió otro día. La hora queda la de hoy. */
+  const repetir = (p: Publicacion) => {
+    setCategoria(p.categoria)
+    setTitulo(p.titulo ?? '')
+    setDescripcion(p.descripcion ?? '')
+    setImagen(p.imagen ?? PLANTILLA_POR_CATEGORIA[p.categoria].imagen)
+    setSorpresa(Boolean(p.sorpresa))
+    setCantidad(p.cantidad)
+    setPrecio(Math.min(PRECIO_MAX, Math.max(PRECIO_MIN, p.precio)))
+    setAntes(String(p.precioNormal ?? ''))
+    mostrarToast('Listo. Revisa cuántas bolsas y la hora, y toca Publicar')
   }
 
   const publicar = async () => {
@@ -46,19 +85,33 @@ export default function Vendedor() {
       mostrarToast('Describe en una línea qué lleva, o publícalo como sorpresa')
       return
     }
+    if (precioNormal !== undefined && !precioNormalValido(precioNormal, precio)) {
+      mostrarToast(ERROR_PRECIO_NORMAL)
+      return
+    }
+    if (!leerHorario(horario)) {
+      mostrarToast(ERROR_HORARIO)
+      return
+    }
 
     setEnviando(true)
-    await publicarEnTienda({
-      categoria,
-      cantidad,
-      precio,
-      horario,
-      titulo: tituloLimpio,
-      descripcion: descripcionLimpia,
-      imagen,
-      sorpresa,
-    })
-    setEnviando(false)
+    try {
+      await publicarEnTienda({
+        categoria,
+        cantidad,
+        precio,
+        precioNormal,
+        horario,
+        titulo: tituloLimpio,
+        descripcion: descripcionLimpia,
+        imagen,
+        sorpresa,
+      })
+    } catch {
+      return // el aviso ya salió
+    } finally {
+      setEnviando(false)
+    }
     mostrarToast(`Publicaste ${cantidad} × ${tituloLimpio}`)
     navigate('/vendedor/hoy')
   }
@@ -96,7 +149,7 @@ export default function Vendedor() {
           to="/vendedor/pedidos"
           className="tap mt-3 inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2.5 text-sm font-bold text-primary-foreground shadow-lift"
         >
-          <Receipt className="size-4" aria-hidden /> Pedidos de hoy
+          <Receipt className="size-4" aria-hidden /> Mis pedidos
           {porEntregar > 0 && (
             <span className="grid size-5 place-items-center rounded-full bg-naranja text-[11px] font-extrabold text-ink">{porEntregar}</span>
           )}
@@ -112,6 +165,30 @@ export default function Vendedor() {
 
       <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
         <div className="space-y-5 lg:rounded-3xl lg:border lg:border-border lg:bg-card lg:p-6 lg:shadow-card">
+          {deAntes.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-bold text-ink">¿Lo mismo de otro día?</h2>
+              <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {deAntes.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => repetir(p)}
+                    className="tap flex w-48 shrink-0 items-center gap-2 rounded-2xl border border-border bg-card p-2 text-left hover:bg-brand-soft"
+                  >
+                    <Foto src={p.imagen ?? ''} alt="" className="size-12 shrink-0 rounded-xl object-cover" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold text-ink">{p.titulo}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {p.cantidad} × Bs {p.precio}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           <section className="space-y-3">
             <h2 className="text-sm font-bold text-ink">¿Qué te sobró?</h2>
             <div className="flex flex-wrap gap-2">
@@ -188,49 +265,77 @@ export default function Vendedor() {
             </div>
           </section>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block rounded-2xl border border-border bg-card px-4 py-3 shadow-card focus-within:border-brand lg:shadow-none">
-              <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                Bolsas
-              </span>
-              <div className="mt-1">
+          <div className="space-y-2">
+            <div className="grid grid-cols-3 gap-3">
+              <label className="block rounded-2xl border border-border bg-card px-3 py-3 shadow-card focus-within:border-brand lg:shadow-none">
+                <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Bolsas</span>
                 <input
                   type="number"
                   min={1}
+                  max={CANTIDAD_MAX}
                   value={cantidad}
-                  onChange={(e) => setCantidad(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full bg-transparent text-lg font-bold text-ink outline-none"
+                  onChange={(e) => setCantidad(Math.min(CANTIDAD_MAX, Math.max(1, Math.round(Number(e.target.value)) || 1)))}
+                  className="mt-1 w-full bg-transparent text-lg font-bold text-ink outline-none"
                 />
-              </div>
-            </label>
-            <label className="block rounded-2xl border border-border bg-card px-4 py-3 shadow-card focus-within:border-brand lg:shadow-none">
-              <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                Precio (Bs)
-              </span>
-              <div className="mt-1">
+              </label>
+              <label className="block rounded-2xl border border-border bg-card px-3 py-3 shadow-card focus-within:border-brand lg:shadow-none">
+                <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Antes Bs</span>
                 <input
-                  type="number"
-                  min={1}
-                  value={precio}
-                  onChange={(e) => setPrecio(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full bg-transparent text-lg font-bold text-ink outline-none"
+                  inputMode="numeric"
+                  value={antes}
+                  onChange={(e) => setAntes(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                  placeholder="Ej. 25"
+                  className="mt-1 w-full bg-transparent text-lg font-bold text-ink outline-none placeholder:font-normal placeholder:text-muted-foreground/60"
                 />
-              </div>
-            </label>
+              </label>
+              <label className="block rounded-2xl border border-border bg-card px-3 py-3 shadow-card focus-within:border-brand lg:shadow-none">
+                <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Hoy Bs</span>
+                <select
+                  value={precio}
+                  onChange={(e) => setPrecio(Number(e.target.value))}
+                  className="mt-1 w-full bg-transparent text-lg font-bold text-ink outline-none"
+                >
+                  {PRECIOS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              «Antes» es lo que cuesta normalmente. Si no lo pones, no se muestra descuento.
+            </p>
+            <p className="text-xs font-semibold text-brand-dark">
+              De cada bolsa que vendas recibes Bs {bs(precio * (100 - COMISION_PCT))}. Caserita se queda con Bs {bs(precio * COMISION_PCT)}.
+            </p>
           </div>
 
-          <label className="block rounded-2xl border border-border bg-card px-4 py-3 shadow-card focus-within:border-brand lg:shadow-none">
-            <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-              Horario de recojo
-            </span>
-            <div className="mt-1">
-              <input
-                value={horario}
-                onChange={(e) => setHorario(e.target.value)}
-                className="w-full bg-transparent text-lg font-bold text-ink outline-none"
-              />
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block rounded-2xl border border-border bg-card px-4 py-3 shadow-card focus-within:border-brand lg:shadow-none">
+                <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Recogen desde</span>
+                <input
+                  type="time"
+                  value={inicio}
+                  onChange={(e) => setHoras({ inicio: e.target.value, fin })}
+                  className="mt-1 w-full min-w-0 appearance-none bg-transparent text-lg font-bold text-ink outline-none"
+                />
+              </label>
+              <label className="block rounded-2xl border border-border bg-card px-4 py-3 shadow-card focus-within:border-brand lg:shadow-none">
+                <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Hasta</span>
+                <input
+                  type="time"
+                  value={fin}
+                  onChange={(e) => setHoras({ inicio, fin: e.target.value })}
+                  className="mt-1 w-full min-w-0 appearance-none bg-transparent text-lg font-bold text-ink outline-none"
+                />
+              </label>
             </div>
-          </label>
+            <p className="text-xs text-muted-foreground">
+              A esa hora deja de venderse sola. Lo que sobre no pasa a mañana.
+            </p>
+          </div>
 
           {/* Control secundario: apagado por defecto y sin el verde de marca. */}
           <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border bg-surface p-4">
@@ -265,7 +370,10 @@ export default function Vendedor() {
                 <span className="min-w-0 truncate text-base font-bold text-ink">
                   {tituloLimpio || categoria}
                 </span>
-                <span className="shrink-0 text-2xl font-extrabold text-brand">Bs {precio}</span>
+                <span className="flex shrink-0 items-baseline gap-2">
+                  <PrecioAntes bolsa={{ precioViejo: Math.max(precioNormal ?? 0, precio), precioNuevo: precio }} className="text-sm" />
+                  <span className="text-2xl font-extrabold text-brand">Bs {precio}</span>
+                </span>
               </div>
               {sorpresa && (
                 <span className="mt-2 inline-flex">
@@ -279,26 +387,27 @@ export default function Vendedor() {
                 {cantidad} {cantidad === 1 ? 'bolsa' : 'bolsas'} · recojo {horario}
               </p>
               <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-4">
-                <span className="text-sm text-muted-foreground">Si se venden todas</span>
+                <span className="text-sm text-muted-foreground">Si se venden todas, recibes</span>
                 <span className="text-sm font-extrabold text-brand-dark">
-                  Bs {cantidad * precio} recuperados
+                  Bs {bs(cantidad * precio * (100 - COMISION_PCT))}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-card">
-            <p className="text-sm font-bold text-ink">O publica por WhatsApp</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Escribe «tengo {cantidad} bolsas de {categoria.toLowerCase()}» al 700 12345 y listo,
-              nosotros la publicamos.
-            </p>
-            <p className="mt-3 inline-flex rounded-full bg-brand-soft px-3 py-1.5 text-xs font-bold text-brand-dark">
-              Ideal si estás en el mostrador
-            </p>
-          </div>
+          {WHATSAPP_CASERITA && (
+            <EnlaceExterno
+              href={enlaceWhatsApp(
+                WHATSAPP_CASERITA,
+                `Hola, soy ${sesion.vendedor.nombre}. Tengo ${cantidad} bolsas de ${categoria.toLowerCase()} a Bs ${precio}, para recoger de ${inicio} a ${fin}. ¿Me la publican?`,
+              )}
+            >
+              Prefiero que la publiquen ustedes por WhatsApp
+            </EnlaceExterno>
+          )}
 
-          <LinkButton to="/vendedor/hoy">Ver lo publicado hoy</LinkButton>
+          <LinkButton to="/vendedor/hoy">Lo publicado hoy y mi cuenta</LinkButton>
+          <LinkButton to="/reglas">Reglas de Caserita</LinkButton>
         </div>
       </div>
     </div>

@@ -1,9 +1,9 @@
-import { useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '../store'
 import { useTitulo } from '../lib/useTitulo'
-import { ventanaDeRecojo } from '../lib/horarios'
+import { etiquetaRecojo } from '../lib/horarios'
 import PanelPagoQr from '../components/PanelPagoQr'
-import NoEncontrado from './NoEncontrado'
+import { PedidoNoEncontrado } from './NoEncontrado'
 import { BackButton, Skeleton } from '../components/ui'
 
 export default function Pago() {
@@ -13,8 +13,8 @@ export default function Pago() {
   const reserva = id ? reservaPorId(id) : undefined
 
   useTitulo(
-    reserva ? 'Pagar con QR · Caserita' : 'Página no encontrada · Caserita',
-    reserva ? 'Paga con el QR de Caserita y sube tu comprobante.' : undefined,
+    reserva ? 'Pagar con QR · Caserita' : 'Pedido no encontrado · Caserita',
+    reserva ? 'Paga tu pedido con el QR de Caserita.' : undefined,
   )
 
   if (cargando || (reserva && !reserva.bolsa)) {
@@ -26,12 +26,14 @@ export default function Pago() {
     )
   }
 
-  if (!reserva || !reserva.bolsa) return <NoEncontrado />
+  if (!reserva || !reserva.bolsa) return <PedidoNoEncontrado />
+  // Se le pasó la hora, lo canceló o ya se entregó: la ficha del pedido explica qué pasó.
+  if (reserva.estado !== 'activa') return <Navigate to={`/reserva/${reserva.id}`} replace />
 
   return (
     <div className="animate-rise pagina space-y-4 px-4 pb-10 pt-5">
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-        <BackButton to={`/bolsa/${reserva.bolsaId}`} />
+        <BackButton to="/pedidos" />
         <h1 className="min-w-0 truncate text-xl font-extrabold text-ink lg:text-3xl">
           Pagar con QR
         </h1>
@@ -55,7 +57,7 @@ export default function Pago() {
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm text-muted-foreground">Recojo</span>
             <span className="text-sm font-bold text-ink">
-              {ventanaDeRecojo(reserva.bolsa.recojoInicio, reserva.bolsa.recojoFin).etiqueta}
+              {etiquetaRecojo(reserva.bolsa)}
             </span>
           </div>
           <div className="flex items-center justify-between gap-3">

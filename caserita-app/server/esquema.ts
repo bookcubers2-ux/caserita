@@ -1,24 +1,15 @@
+import { randomInt } from 'node:crypto'
 import type { Fila } from './db.js'
 import { BOLSAS, VENDEDORES } from '../src/data/seed.js'
+import { proximaVez } from '../src/lib/horarios.js'
 
 type Consulta = (sql: string, params?: unknown[]) => Promise<Fila[]>
 
 /**
- * PIN de cada puesto para entrar al panel de la casera. Son fijos para que
- * Carlos pueda imprimirlos en el cartel de cada puesto; se pueden cambiar en
- * la tabla vendedores sin tocar código.
+ * Código con el que cada casera entra a su panel. Se sortea y vive solo en la base:
+ * el código de la app es público, así que aquí nunca puede haber uno escrito.
  */
-export const PIN_POR_VENDEDOR: Record<string, string> = {
-  v1: '1101',
-  v2: '4201', // Pensión Doña Mari · La Ramada
-  v3: '1103',
-  v4: '1104',
-  v5: '1105',
-  v6: '4242', // Puesto 42 · La Ramada
-  v7: '4207', // Carrito de Don Grover · La Ramada
-  v8: '1108',
-  v9: '1109',
-}
+export const codigoNuevo = () => String(randomInt(1_000_000)).padStart(6, '0')
 
 export async function prepararEsquema(run: Consulta): Promise<void> {
   await run(`
@@ -89,33 +80,91 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
       comentario  TEXT NOT NULL DEFAULT '',
       creada_en   BIGINT NOT NULL
     )`)
+  // Cada vez que se saldan cuentas con una casera queda una fila aquí, y los
+  // pedidos incluidos apuntan a ella para que nunca se paguen dos veces.
+  await run(`
+    CREATE TABLE IF NOT EXISTS liquidaciones (
+      id                TEXT PRIMARY KEY,
+      vendedor_id       TEXT NOT NULL REFERENCES vendedores(id),
+      pedidos           INTEGER NOT NULL,
+      ventas_qr         INTEGER NOT NULL,
+      ventas_efectivo   INTEGER NOT NULL,
+      neto_centavos     INTEGER NOT NULL,
+      creada_en         BIGINT NOT NULL
+    )`)
+  await run(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS liquidacion_id TEXT`)
+  // Un QR de PagosYa por intento de pago. El id es la referencia que viaja al
+  // banco, así que repetir el pedido nunca crea dos cobros para el mismo intento.
+  await run(`
+    CREATE TABLE IF NOT EXISTS cobros (
+      id            TEXT PRIMARY KEY,
+      reserva_id    TEXT NOT NULL REFERENCES reservas(id),
+      intento       INTEGER NOT NULL,
+      monto         INTEGER NOT NULL,
+      estado        TEXT NOT NULL DEFAULT 'creando',
+      checkout_id   TEXT,
+      qr            TEXT,
+      vence_en      BIGINT,
+      consultado_en BIGINT NOT NULL DEFAULT 0,
+      creado_en     BIGINT NOT NULL
+    )`)
+  await run(`CREATE INDEX IF NOT EXISTS idx_cobros_reserva ON cobros(reserva_id)`)
+  await run(`CREATE INDEX IF NOT EXISTS idx_cobros_checkout ON cobros(checkout_id)`)
   await run(`CREATE INDEX IF NOT EXISTS idx_reservas_cliente ON reservas(cliente_id)`)
   await run(`CREATE INDEX IF NOT EXISTS idx_reservas_vendedor ON reservas(vendedor_id)`)
   await run(`CREATE INDEX IF NOT EXISTS idx_bolsas_vendedor ON bolsas(vendedor_id)`)
-  await sembrar(run)
+
+  // Cada publicación se vende solo el día que se publica. Las que son de antes de
+  // esta regla, incluidas las nueve de muestra, quedan cerradas pero no se borran.
+  await run(`ALTER TABLE bolsas ADD COLUMN IF NOT EXISTS cierra_en BIGINT`)
+  await run(`ALTER TABLE bolsas ADD COLUMN IF NOT EXISTS quitada BOOLEAN NOT NULL DEFAULT FALSE`)
+  await run(`UPDATE bolsas SET cierra_en = creada_en WHERE cierra_en IS NULL`)
+  await run(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE`)
+  // 'vecino', 'casera' o 'caserita': para decirle al vecino qué pasó con su pedido.
+  await run(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cancelada_por TEXT`)
+  // Plata que hay que devolver a un vecino. El id sale del pedido o del cobro, así que
+  // un aviso repetido nunca anota dos veces la misma devolución.
+  await run(`
+    CREATE TABLE IF NOT EXISTS devoluciones (
+      id          TEXT PRIMARY KEY,
+      reserva_id  TEXT NOT NULL REFERENCES reservas(id),
+      monto       INTEGER NOT NULL,
+      motivo      TEXT NOT NULL,
+      creada_en   BIGINT NOT NULL,
+      devuelta_en BIGINT
+    )`)
+  await run(`CREATE INDEX IF NOT EXISTS idx_devoluciones_reserva ON devoluciones(reserva_id)`)
+  // Códigos equivocados de los últimos minutos, para frenar a quien los prueba uno por uno.
+  await run(`CREATE TABLE IF NOT EXISTS intentos (quien TEXT NOT NULL, creado_en BIGINT NOT NULL)`)
+
+  // Los códigos de 4 números estuvieron a la vista en el repositorio: se cambian por otros.
+  for (const v of await run(`SELECT id FROM vendedores WHERE length(pin) <> 6`)) {
+    await run('UPDATE vendedores SET pin = $1 WHERE id = $2', [codigoNuevo(), v.id])
+  }
+  // Las caseras y la comida de muestra son para desarrollar: en la base real solo entran las de verdad.
+  if (!process.env.DATABASE_URL) await sembrar(run)
 }
 
-/** Carga el catálogo inicial solo si la base está vacía. */
+/** Carga el catálogo de muestra solo si la base está vacía. */
 async function sembrar(run: Consulta): Promise<void> {
   const [{ n }] = (await run('SELECT COUNT(*)::int AS n FROM vendedores')) as { n: number }[]
   if (Number(n) > 0) return
   const ahora = Date.now()
   for (const v of VENDEDORES) {
     await run(
-      `INSERT INTO vendedores (id, nombre, tipo, direccion, rating_base, lat, lng, pin, creado_en)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [v.id, v.nombre, v.tipo, v.direccion, v.rating, v.lat, v.lng, PIN_POR_VENDEDOR[v.id] ?? '0000', ahora],
+      `INSERT INTO vendedores (id, nombre, tipo, direccion, lat, lng, pin, creado_en) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [v.id, v.nombre, v.tipo, v.direccion, v.lat, v.lng, codigoNuevo(), ahora],
     )
   }
   for (const b of BOLSAS) {
     await run(
       `INSERT INTO bolsas (id, vendedor_id, titulo, descripcion, categoria, precio_viejo, precio_nuevo,
-                           recojo_inicio, recojo_fin, cantidad, disponibles, imagen, kg_comida, kg_co2, sorpresa, creada_en)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+                           recojo_inicio, recojo_fin, cantidad, disponibles, imagen, kg_comida, kg_co2, sorpresa, creada_en, cierra_en)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
       [
         b.id, b.vendedorId, b.titulo, b.descripcion, b.categoria, b.precioViejo, b.precioNuevo,
         b.recojoInicio, b.recojoFin, b.disponibles, b.disponibles, b.imagen, b.kgComida, b.kgCO2,
-        Boolean(b.sorpresa), ahora,
+        Boolean(b.sorpresa), ahora, proximaVez(b.recojoFin, ahora),
       ],
     )
   }

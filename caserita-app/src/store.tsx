@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import type {
   BolsaConVendedor,
   MetodoPago,
+  MiCuenta,
+  NuevaPublicacion,
   Publicacion,
   ReservaConBolsa,
   Rol,
@@ -30,6 +32,8 @@ interface Store {
   errorRed: string | null
   reintentar: () => void
   refrescar: () => Promise<void>
+  /** true = el servidor crea un QR por pedido; false = QR fijo por precio. */
+  qrAutomatico: boolean
   rol: Rol
   setRol: (r: Rol) => void
   usuario: Usuario | null
@@ -52,11 +56,16 @@ interface Store {
   sesion: SesionVendedor | null
   entrarVendedor: (pin: string) => Promise<SesionVendedor>
   salirVendedor: () => void
+  /** Lo que la casera publicó hoy. */
   publicaciones: Publicacion[]
-  publicar: (datos: Omit<Publicacion, 'id' | 'vendidas' | 'estado'>) => Promise<Publicacion>
+  publicar: (datos: NuevaPublicacion) => Promise<Publicacion>
+  quitarPublicacion: (id: string) => Promise<void>
   pedidosVendedor: ReservaConBolsa[]
   cargarPedidosVendedor: () => Promise<void>
-  entregarPedido: (reservaId: string) => Promise<void>
+  entregarPedido: (reservaId: string, enEfectivo?: boolean) => Promise<void>
+  /** "No lo tengo": cierra el pedido y al vecino se le devuelve lo que pagó. */
+  rechazarPedido: (reservaId: string) => Promise<void>
+  miCuenta: MiCuenta | null
   vistoOnboarding: boolean
   marcarOnboardingVisto: () => void
   reiniciarDemo: () => Promise<void>
@@ -82,8 +91,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [reservas, setReservas] = useState<ReservaConBolsa[]>([])
   const [publicaciones, setPublicaciones] = useState<Publicacion[]>([])
   const [pedidosVendedor, setPedidosVendedor] = useState<ReservaConBolsa[]>([])
+  const [miCuenta, setMiCuenta] = useState<MiCuenta | null>(null)
   const [usuario, setUsuario] = useState<Usuario | null>(null)
   const [cargando, setCargando] = useState(true)
+  const [qrAutomatico, setQrAutomatico] = useState(false)
+  const pagosLeidos = useRef(false)
+  const cargas = useRef({ empezadas: 0, mostrada: 0 })
   const [errorRed, setErrorRed] = useState<string | null>(null)
   const [rol, setRol] = useState<Rol>('comprador')
   const [toast, setToast] = useState<string | null>(null)
@@ -98,30 +111,60 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const mostrarToast = useCallback((m: string) => {
     setToast(m)
     window.clearTimeout(temporizadorToast.current)
-    temporizadorToast.current = window.setTimeout(() => setToast(null), 2800)
+    // Un aviso largo se queda más tiempo, para que alcance a leerse.
+    temporizadorToast.current = window.setTimeout(() => setToast(null), Math.max(2800, m.length * 60))
   }, [])
+
+  const salirVendedor = useCallback(() => {
+    localStorage.removeItem(CLAVE_SESION)
+    api.fijarTokenVendedor(null)
+    setSesion(null)
+    setPublicaciones([])
+    setPedidosVendedor([])
+    setMiCuenta(null)
+    setRol('comprador')
+  }, [])
+
+  /** Solo el panel de la casera responde 401: le cambiaron el código o su puesto está en pausa. */
+  const salirSiVencio = useCallback(
+    (e: unknown) => {
+      if (e instanceof api.ErrorApi && e.status === 401) salirVendedor()
+    },
+    [salirVendedor],
+  )
 
   const cargarVendedora = useCallback(async () => {
     if (!sesion) return
     try {
-      const [p, ped] = await Promise.all([api.getPublicaciones(), api.getPedidosVendedor()])
+      const [p, ped, cuenta] = await Promise.all([api.getPublicaciones(), api.getPedidosVendedor(), api.getMiCuenta()])
       setPublicaciones(p)
       setPedidosVendedor(ped)
+      setMiCuenta(cuenta)
     } catch (e) {
-      // Si el token venció o la demo se reinició, se cierra la sesión sin drama.
-      if (e instanceof api.ErrorApi && e.status === 401) {
-        localStorage.removeItem(CLAVE_SESION)
-        api.fijarTokenVendedor(null)
-        setSesion(null)
-      }
+      salirSiVencio(e)
     }
-  }, [sesion])
+  }, [sesion, salirSiVencio])
 
   /** Trae todo del servidor. Es la única fuente de verdad. */
   const cargarTodo = useCallback(async () => {
+    const carga = ++cargas.current.empezadas
     try {
-      const [b, r, u] = await Promise.all([api.getBolsas(), api.getReservas(), api.getUsuario()])
-      setBolsas(b)
+      const [b, r, u, pagos] = await Promise.all([
+        api.getBolsas(),
+        api.getReservas(),
+        api.getUsuario(),
+        // Se pregunta una vez por visita. Si falla, se cobra con los QR fijos o en efectivo.
+        pagosLeidos.current ? null : api.getPagos().catch(() => null),
+      ])
+      // Con mala señal una carga vieja puede llegar después de una nueva: no la pisa.
+      if (carga < cargas.current.mostrada) return
+      cargas.current.mostrada = carga
+      if (pagos) {
+        pagosLeidos.current = true
+        setQrAutomatico(pagos.qrAutomatico)
+      }
+      // Sin señal puede llegar una lista guardada: lo que ya cerró no se muestra.
+      setBolsas(b.filter((x) => x.cierraEn > Date.now()))
       setReservas(r)
       setUsuario(u)
       setErrorRed(null)
@@ -135,6 +178,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     cargarTodo()
+    // Al volver a la app, por ejemplo desde la del banco, lo que se ve puede ser de hace horas.
+    const alVolver = () => {
+      if (document.visibilityState === 'visible') cargarTodo()
+    }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => document.removeEventListener('visibilitychange', alVolver)
   }, [cargarTodo])
 
   useEffect(() => () => window.clearTimeout(temporizadorToast.current), [])
@@ -149,10 +198,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         const msg = e instanceof api.ErrorApi ? e.message : 'Algo salió mal'
         mostrarToast(msg)
+        salirSiVencio(e)
+        // 409 = lo que se veía ya cambió (se agotó, venció, lo pagaron): se trae cómo quedó.
+        if (e instanceof api.ErrorApi && e.status === 409) await cargarTodo()
         throw e
       }
     },
-    [cargarTodo, mostrarToast],
+    [cargarTodo, mostrarToast, salirSiVencio],
   )
 
   const bolsaPorId = useCallback((id: string) => bolsas.find((b) => b.id === id), [bolsas])
@@ -223,17 +275,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [mostrarToast],
   )
 
-  const salirVendedor = useCallback(() => {
-    localStorage.removeItem(CLAVE_SESION)
-    api.fijarTokenVendedor(null)
-    setSesion(null)
-    setPublicaciones([])
-    setPedidosVendedor([])
-    setRol('comprador')
-  }, [])
-
   const publicar = useCallback(
-    (datos: Omit<Publicacion, 'id' | 'vendidas' | 'estado'>) => conRefresco(() => api.crearPublicacion(datos)),
+    (datos: NuevaPublicacion) => conRefresco(() => api.crearPublicacion(datos)),
+    [conRefresco],
+  )
+
+  const quitarPublicacion = useCallback(
+    async (id: string) => {
+      await conRefresco(() => api.quitarPublicacion(id))
+    },
     [conRefresco],
   )
 
@@ -241,14 +291,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!sesion) return
     try {
       setPedidosVendedor(await api.getPedidosVendedor())
-    } catch {
-      // se reintenta en el siguiente sondeo
+    } catch (e) {
+      // Si fue la señal, se reintenta en el siguiente sondeo.
+      salirSiVencio(e)
     }
-  }, [sesion])
+  }, [sesion, salirSiVencio])
 
   const entregarPedido = useCallback(
+    async (reservaId: string, enEfectivo?: boolean) => {
+      await conRefresco(() => api.entregarPedido(reservaId, enEfectivo))
+    },
+    [conRefresco],
+  )
+
+  const rechazarPedido = useCallback(
     async (reservaId: string) => {
-      await conRefresco(() => api.entregarPedido(reservaId))
+      await conRefresco(() => api.rechazarPedido(reservaId))
     },
     [conRefresco],
   )
@@ -281,6 +339,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       errorRed,
       reintentar,
       refrescar,
+      qrAutomatico,
       rol,
       setRol,
       usuario,
@@ -300,9 +359,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       salirVendedor,
       publicaciones,
       publicar,
+      quitarPublicacion,
       pedidosVendedor,
       cargarPedidosVendedor,
       entregarPedido,
+      rechazarPedido,
+      miCuenta,
       vistoOnboarding,
       marcarOnboardingVisto,
       reiniciarDemo,
@@ -310,10 +372,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       mostrarToast,
     }),
     [
-      cargando, errorRed, reintentar, refrescar, rol, usuario, guardarUsuario, bolsas, bolsaPorId,
+      cargando, errorRed, reintentar, refrescar, qrAutomatico, rol, usuario, guardarUsuario, bolsas, bolsaPorId,
       reservas, reservaPorId, reservar, subirComprobante, pagarAlRecoger, cancelarReserva,
       marcarRecogida, calificar, sesion, entrarVendedor, salirVendedor, publicaciones, publicar,
-      pedidosVendedor, cargarPedidosVendedor, entregarPedido, vistoOnboarding, marcarOnboardingVisto,
+      quitarPublicacion, pedidosVendedor, cargarPedidosVendedor, entregarPedido, rechazarPedido, miCuenta,
+      vistoOnboarding, marcarOnboardingVisto,
       reiniciarDemo, toast, mostrarToast,
     ],
   )
@@ -336,6 +399,10 @@ export function useUsuario(): Usuario {
   const d = datosCliente()
   return { ...USUARIO_VACIO, nombre: d.nombre, telefono: d.telefono }
 }
+
+/** Cada cuánto se actualiza la comida a la venta mientras alguien la mira: se agota y cierra a su hora. */
+// eslint-disable-next-line react-refresh/only-export-components
+export const REFRESCO_MS = 60_000
 
 /**
  * Sondeo: mientras `activo` sea verdadero, vuelve a pedir los datos cada

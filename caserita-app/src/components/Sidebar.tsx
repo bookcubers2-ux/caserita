@@ -83,10 +83,10 @@ export default function Sidebar() {
           className="tap flex items-center gap-3 rounded-2xl border border-border p-3 hover:bg-surface"
         >
           <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand text-sm font-extrabold text-primary-foreground">
-            {usuario.nombre.charAt(0)}
+            {(usuario.nombre || 'V').charAt(0).toUpperCase()}
           </span>
           <span className="min-w-0">
-            <span className="block truncate text-sm font-bold text-ink">{usuario.nombre}</span>
+            <span className="block truncate text-sm font-bold text-ink">{usuario.nombre || 'Mi perfil'}</span>
             <span className="block truncate text-xs text-muted-foreground">{usuario.telefono}</span>
           </span>
         </Link>

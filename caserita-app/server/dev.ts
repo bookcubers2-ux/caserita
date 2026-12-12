@@ -36,6 +36,7 @@ createServer(async (req, res) => {
       return Array.isArray(v) ? v[0] : v
     },
     cuerpo,
+    crudo,
   })
   if (r.status === 204) return res.writeHead(204).end()
   res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })

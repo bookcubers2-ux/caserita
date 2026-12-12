@@ -1,0 +1,206 @@
+import { useState } from 'react'
+import { Check, TriangleAlert } from 'lucide-react'
+import * as api from '../services/api'
+import type { CuentaCasera, Devolucion } from '../types'
+import { bs, plural } from '../lib/texto'
+import { useEquipo } from '../lib/useEquipo'
+import { useTitulo } from '../lib/useTitulo'
+import Confirmar from '../components/Confirmar'
+import Copiar from '../components/Copiar'
+import PantallaEquipo from '../components/PantallaEquipo'
+import { Button, EnlaceExterno } from '../components/ui'
+
+function PorDevolver({ d, onDevuelto }: { d: Devolucion; onDevuelto: () => Promise<unknown> }) {
+  const [confirmando, setConfirmando] = useState(false)
+  return (
+    <li className="space-y-4 rounded-3xl border-2 border-ambar bg-card p-5 shadow-card">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-base font-extrabold text-ink">{d.nombre || 'Vecino sin nombre'}</h3>
+          <p className="text-sm text-muted-foreground">
+            {d.telefono || 'Sin celular'} · pedido {d.codigo} · {d.fecha}
+          </p>
+        </div>
+        <p className="shrink-0 text-2xl font-extrabold text-ambar-ink">Bs {d.monto}</p>
+      </div>
+      <p className="text-sm text-ink">
+        {d.motivo} ({d.puesto}).
+      </p>
+      {confirmando ? (
+        <Confirmar
+          pregunta={`¿Ya le transferiste Bs ${d.monto}? Esto solo lo anota, no mueve dinero.`}
+          si="Sí"
+          no="Todavía no"
+          onSi={onDevuelto}
+          onCerrar={() => setConfirmando(false)}
+        />
+      ) : (
+        <div className="space-y-2">
+          {d.whatsapp && <EnlaceExterno href={d.whatsapp}>Pedirle su QR por WhatsApp</EnlaceExterno>}
+          <Button full onClick={() => setConfirmando(true)}>
+            <Check className="size-5" aria-hidden /> Ya se lo devolví
+          </Button>
+        </div>
+      )}
+    </li>
+  )
+}
+
+function Tarjeta({ c, pct, onSaldar }: { c: CuentaCasera; pct: number; onSaldar: () => Promise<unknown> }) {
+  const [confirmando, setConfirmando] = useState(false)
+  const hay = c.pedidos.length > 0
+  const leDebemos = c.netoCentavos > 0
+  const ellaDebe = c.netoCentavos < 0
+
+  return (
+    <li className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-card">
+      <h3 className="text-base font-extrabold text-ink">{c.nombre}</h3>
+
+      {hay && (
+        <>
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <p className="text-sm text-muted-foreground">
+                {leDebemos ? 'Le debes' : ellaDebe ? 'Te debe' : 'Están a mano'}
+              </p>
+              <p className={`text-3xl font-extrabold ${ellaDebe ? 'text-ambar-ink' : 'text-brand'}`}>
+                Bs {bs(c.netoCentavos)}
+              </p>
+            </div>
+            {leDebemos && <Copiar texto={bs(c.netoCentavos)} que="el monto" />}
+          </div>
+
+          <dl className="space-y-1.5 rounded-2xl bg-surface p-4 text-sm">
+            {c.ventasQr > 0 && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">
+                  Vendió con QR Bs {c.ventasQr}, le toca el {100 - pct}&nbsp;%
+                </dt>
+                <dd className="shrink-0 font-bold text-ink">Bs {bs(c.ventasQr * (100 - pct))}</dd>
+              </div>
+            )}
+            {c.ventasEfectivo > 0 && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">
+                  Cobró en efectivo Bs {c.ventasEfectivo}, tu {pct}&nbsp;%
+                </dt>
+                <dd className="shrink-0 font-bold text-ink">− Bs {bs(c.ventasEfectivo * pct)}</dd>
+              </div>
+            )}
+          </dl>
+        </>
+      )}
+
+      {(c.sinRecoger > 0 || c.porEntregar > 0 || c.porRevisar > 0) && (
+        <ul className="space-y-1.5 text-sm text-muted-foreground">
+          {c.sinRecoger > 0 && (
+            <li>Ya suma {plural(c.sinRecoger, 'pedido pagado que el vecino no vino', 'pedidos pagados que nadie vino')} a recoger.</li>
+          )}
+          {c.porEntregar > 0 && (
+            <li>{plural(c.porEntregar, 'pedido pagado que falta', 'pedidos pagados que faltan')} entregar. Todavía no se suma.</li>
+          )}
+          {c.porRevisar > 0 && (
+            <li className="flex gap-2 font-semibold text-ambar-ink">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              {plural(c.porRevisar, 'pedido entregado', 'pedidos entregados')} sin pago confirmado. Mira tu banco y responde en Telegram.
+            </li>
+          )}
+        </ul>
+      )}
+
+      {hay &&
+        (confirmando ? (
+          <Confirmar
+            pregunta={
+              leDebemos
+                ? `¿Ya le transferiste Bs ${bs(c.netoCentavos)}? Esto solo lo anota, no mueve dinero.`
+                : ellaDebe
+                  ? `¿Ya te pagó Bs ${bs(c.netoCentavos)}? Esto solo lo anota, no mueve dinero.`
+                  : '¿Cerramos estos pedidos?'
+            }
+            si="Sí"
+            no="Todavía no"
+            onSi={onSaldar}
+            onCerrar={() => setConfirmando(false)}
+          />
+        ) : (
+          <Button full onClick={() => setConfirmando(true)}>
+            <Check className="size-5" aria-hidden />
+            {leDebemos ? 'Ya le pagué' : ellaDebe ? 'Ya me pagó' : 'Cerrar cuenta'}
+          </Button>
+        ))}
+    </li>
+  )
+}
+
+export default function Cuentas() {
+  useTitulo('Cuentas · Caserita', 'Cuánto falta pagarle a cada casera y qué hay que devolver.')
+  const equipo = useEquipo(api.getCuentas)
+  const { datos, hacer } = equipo
+
+  return (
+    <PantallaEquipo titulo="Cuentas" ruta="/cuentas" equipo={equipo}>
+      {datos && (
+        <>
+          {datos.devoluciones.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-base font-bold text-ink">Por devolver a vecinos</h2>
+              <ul className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+                {datos.devoluciones.map((d) => (
+                  <PorDevolver
+                    key={d.id}
+                    d={d}
+                    onDevuelto={() => hacer((clave) => api.anotarDevolucion(clave, d.id), `Anotado: devolviste Bs ${d.monto}`)}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="space-y-3">
+            <h2 className="text-base font-bold text-ink">Con las caseras</h2>
+            {datos.cuentas.length === 0 ? (
+              <p className="rounded-3xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+                No hay cuentas pendientes. Aparecen aquí cuando una casera entrega un pedido pagado.
+              </p>
+            ) : (
+              <ul className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+                {datos.cuentas.map((c) => (
+                  <Tarjeta
+                    key={c.vendedorId}
+                    c={c}
+                    pct={datos.comisionPct}
+                    onSaldar={() =>
+                      hacer((clave) => api.saldarCuenta(clave, c.vendedorId, c.pedidos), `Anotado: cuenta de ${c.nombre} al día`)
+                    }
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {datos.historial.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-base font-bold text-ink">Últimos pagos anotados</h2>
+              <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-5">
+                {datos.historial.map((h) => (
+                  <li key={h.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+                    <span className="min-w-0">
+                      <span className="block truncate font-bold text-ink">{h.nombre}</span>
+                      <span className="text-muted-foreground">
+                        {h.fecha} · {plural(h.pedidos, 'pedido', 'pedidos')}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right font-bold text-ink">
+                      {h.netoCentavos < 0 ? 'Te pagó' : 'Pagaste'} Bs {bs(h.netoCentavos)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </PantallaEquipo>
+  )
+}

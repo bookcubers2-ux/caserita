@@ -11,6 +11,8 @@ Qué se agregó (octubre 2026): la app ya no es solo una maqueta en el navegador
 
 Si el vecino elige **efectivo**, el pedido llega igual a Telegram (sin botones) y la casera cobra al entregar. Si un comprobante se rechaza, el vecino lo ve y puede subir otro o pasar a efectivo. El delivery se quitó: por ahora Caserita es solo recojo.
 
+**Con el QR automático (punto 4) no hay captura ni botones:** cada pedido crea su QR con el monto exacto, el banco confirma y el pedido queda pagado solo. Telegram solo informa. Los pasos 2 a 4 de arriba quedan como respaldo.
+
 ## Lo que hay que configurar una sola vez (10 minutos)
 
 ### 1. Base de datos (Neon, gratis, desde Vercel)
@@ -32,24 +34,78 @@ Abrir en el navegador:
 `https://www.caserita.shop/api/telegram/configurar?clave=EL_VALOR_DE_CASERITA_SECRETO`
 Debe responder `"ok": true`. Desde ese momento los botones de Telegram funcionan.
 
-### 4. El QR de cobro
-Reemplazar el archivo `caserita-app/public/qr-cobro.png` por la imagen del QR de la cuenta bancaria de Caserita (el mismo que se usa hoy). Hasta que se reemplace, la app muestra un cuadro que dice que falta el QR.
+### 4. QR automático por pedido (PagosYa)
+Con esto, cada pedido crea su propio QR con el monto exacto y el banco confirma el pago solo: sin captura y sin tocar Telegram. La plata va directo a la cuenta del banco.
 
-## Códigos de las caseras (para imprimir en su cartel)
+1. En [pagosya.com.bo](https://www.pagosya.com.bo/planes): crear la cuenta, activar **Embedded por comisión** (Bs 49,90 una vez y 1 % por venta) y conectar el banco:
+   - Está en Checkout Web → Ver planes → pestaña **Comisión** → Checkout Embedded → **Elegir comisión**. En la pestaña Mensualidad, que sale primero, el mismo Embedded cuesta Bs 349 al mes.
+   - El banco se conecta en Configuraciones → Integraciones → Banco Económico, opción Persona Natural. Es la misma cuenta bancaria de siempre: no hace falta abrir otra.
+   - Llenar los datos y firmar la carta. Se envía una sola vez y después no se puede corregir: revisar bien el número de cuenta y el celular.
+   - El Banco Económico crea un usuario nuevo, solo de consulta, y manda por SMS una contraseña temporal de 4 dígitos. Hay 72 horas para cambiarla en Banca por Internet (máximo 10 caracteres).
+   - Al entrar a cambiarla, mirar qué permite ese usuario: si deja transferir o pagar, no entregarlo. Lo normal es que pueda ver saldo y movimientos.
+   - En PagosYa, en **Credenciales API**, poner ese usuario nuevo, su contraseña y el número de cuenta. **Nunca el usuario personal del banco.**
+2. En su panel, registrar el webhook `https://www.caserita.shop/api/pagosya/webhook` con un secreto largo al azar.
+3. En Vercel → Settings → Environment Variables, agregar y después redesplegar:
+   - `PAGOSYA_API_KEY` = la clave de producción (`pk_live_...`)
+   - `PAGOSYA_WEBHOOK_SECRET` = el mismo secreto del paso 2
+4. Abrir `https://www.caserita.shop/api/salud`: debe decir `"pagosya":"activo"` y `"pagosyaWebhook":true`.
+5. Hacer una compra real con el producto más barato y mirar que el pedido quede pagado solo.
 
-| Puesto | Código |
-|---|---|
-| Pensión Doña Mari (La Ramada) | **4201** |
-| Puesto 42 (La Ramada) | **4242** |
-| Carrito de Don Grover (La Ramada) | **4207** |
-| Pan de Doña Lidia | 1101 |
-| Salteñas Doña Fela | 1103 |
-| Api de Doña Nieves | 1104 |
-| Tucumanas El Fogón | 1105 |
-| Sándwich de chola Doña Justa | 1108 |
-| Comedor popular del mercado | 1109 |
+Para tener en cuenta:
 
-La casera entra en `caserita.shop/vendedor/pedidos`, escribe su código y queda conectada en ese celular. Ahí publica lo que le sobró, ve los pedidos con su código de retiro y marca "Entregado". Para cambiar un código: tabla `vendedores`, columna `pin`, en Neon.
+- Cada QR dura 5 minutos. Si vence, el vecino toca **Crear otro QR**.
+- La comisión se paga cada 7 días en el panel de PagosYa y hay 24 horas para hacerlo. Si se pasa, PagosYa deja de crear QR y llega un aviso por Telegram.
+- Si alguien paga dos veces, o paga un pedido que ya se canceló, llega a Telegram **HAY QUE DEVOLVER** y queda anotado en `/cuentas`.
+- Si la app no responde, PagosYa repite el aviso varias veces, cada vez más espaciado. Si aun así no llega, el pago se detecta igual: cuando el vecino o la casera abren sus pedidos, la app le pregunta al banco.
+- Si la casera entrega un pedido con QR que el banco no confirmó, la app le pregunta si cobró en efectivo. Si dice que pagó con QR, llega a Telegram **ENTREGADO SIN PAGO CONFIRMADO** con dos botones: se mira la cuenta del banco y se responde si entró.
+- Con una clave de prueba (`sk_test_...`) el sitio real lo deja apagado, porque esos QR no se pueden pagar.
+- Para apagarlo: borrar `PAGOSYA_API_KEY` y redesplegar. La app vuelve a los QR fijos del punto 5.
+
+### 5. Los QR fijos (respaldo)
+Se usan solo si PagosYa no está configurado o no responde.
+
+Las caseras publican a un precio fijo, de Bs 8 a Bs 20, y cada precio tiene su QR con el monto ya puesto.
+
+- Guardar cada imagen en `caserita-app/src/assets/qr/` con el precio como nombre: `8.png`, `9.png`, ... `20.png`.
+- Al crearlos en el banco: monto fijo, que se puedan pagar **varias veces** y con la vigencia más larga.
+- Si falta el QR de un precio, la app ofrece solo efectivo para ese producto.
+- El nombre que se muestra junto al QR está en `src/services/pago.ts` (`TITULAR_QR`). Tiene que ser igual al que muestra el banco.
+- Para ampliar el rango: `src/data/precios.ts`.
+
+## Cómo funciona un pedido
+
+Son las reglas que el vecino y la casera leen en `https://www.caserita.shop/reglas`:
+
+- **La comida es del día.** Cada publicación se vende solo hasta su hora de recojo. Lo que sobra no pasa a mañana: hay que publicar de nuevo (la app le ofrece repetir lo de otros días). La casera puede quitarla antes.
+- **Con QR hay 15 minutos para pagar.** Si no paga, el pedido se cancela solo y la comida vuelve a la venta. Antes de soltarla, la app le pregunta al banco.
+- **Para reservar con QR tiene que faltar media hora o más** para que termine el recojo. Con menos tiempo, solo efectivo. Quien ya reservó en efectivo puede cambiar a QR hasta el final, por ejemplo si llegó al puesto sin billetes.
+- **Con QR el celular es obligatorio**, porque es la única forma de devolver el dinero.
+- **Pagó y no vino:** no se devuelve y a la casera se le paga igual.
+- **La casera no lo tiene:** toca "No lo tengo". Al vecino se le devuelve todo, a ella no se le paga y el producto sale de la venta.
+- **Máximo tres pedidos sin pagar** por vecino, para que nadie aparte de más.
+- **El descuento no se inventa.** Solo sale si la casera escribe cuánto cuesta normalmente.
+
+## Las caseras
+
+En `https://www.caserita.shop/caseras` (pide la clave de administrador) se agregan, se corrigen sus datos, se ve su código de 6 números y se les manda por WhatsApp. Ahí también se cambia un código o se pone un puesto en pausa. El código no se escribe en ningún archivo: el repositorio es público.
+
+La casera entra en `https://www.caserita.shop/vendedor`, escribe su código y queda conectada en ese celular. Quien prueba códigos al azar queda bloqueado 15 minutos al décimo intento.
+
+Cuando entra un pedido, el mensaje de Telegram trae el botón **Avisar a la casera**: abre su WhatsApp con el texto ya escrito. Hace falta que su celular esté en `/caseras`.
+
+El WhatsApp de Caserita va en `src/data/contacto.ts`. Mientras esté vacío, la app no muestra ningún botón de ayuda.
+
+## Cuentas con las caseras
+
+En `https://www.caserita.shop/cuentas` (pide la clave de administrador, `CASERITA_SECRETO`) se ve cuánto falta pagarle a cada casera:
+
+- **Venta con QR:** la plata entró a la cuenta de Caserita, así que se le debe el 80 %.
+- **Venta en efectivo:** la cobró ella, así que debe el 20 %. Se descuenta de lo que se le paga.
+- Suman los pedidos **entregados con el pago confirmado** y los **pagados con QR que nadie vino a recoger**.
+- Primero se hace la transferencia en el banco y después se toca **Ya le pagué**. El botón solo lo anota, no mueve dinero, y esos pedidos no vuelven a sumarse.
+- Arriba aparece **Por devolver a vecinos**, con un botón para pedirles su QR por WhatsApp. Se transfiere desde el banco y después se toca **Ya se lo devolví**.
+
+La casera ve su propia cuenta en "Lo publicado hoy y mi cuenta".
 
 ## Para el administrador
 
@@ -61,8 +117,9 @@ La casera entra en `caserita.shop/vendedor/pedidos`, escribe su código y queda 
 ```bash
 cd caserita-app && npm install
 npm run api                      # API local en :3001 con un Postgres embebido (PGlite), sin Telegram: acepta los pagos solo
+                                 # trae puestos de muestra; sus códigos se ven en /caseras con la clave caserita-dev
 VITE_API_URL=http://localhost:3001 npm run dev   # la app, hablando con esa API
-npm run dev                      # (sin VITE_API_URL) modo demo dentro del navegador, como antes
+npm run dev                      # (sin VITE_API_URL) modo demo dentro del navegador; los códigos son 100001, 100002...
 npm run test:api                 # prueba de punta a punta de la API (reserva, comprobante, entrega, calificación)
 npm run typecheck:server         # tipos del backend
 ```
@@ -72,5 +129,8 @@ Para probar Telegram en local, crear `caserita-app/.env` con las variables del `
 ## Archivos nuevos
 
 - `api/index.ts`: la función de Vercel. Todo `/api/*` entra por aquí.
+- `server/pagosya.ts`: conexión con PagosYa. `src/components/PanelQrAutomatico.tsx`: la pantalla del QR por pedido.
+- `src/lib/horarios.ts` y `src/data/precios.ts`: las reglas de horario, precio y comisión. Las usan la app, la API y el modo demo.
+- `src/pages/Cuentas.tsx` y `Caseras.tsx` (equipo), con `src/components/PantallaEquipo.tsx` y `src/lib/useEquipo.ts`; `src/pages/Reglas.tsx`; `src/lib/explicarPedido.ts` (qué se le dice al vecino en cada caso).
 - `server/app.ts`: la API (rutas y reglas). `server/db.ts` (Neon o PGlite), `server/esquema.ts` (tablas y catálogo inicial), `server/telegram.ts` (bot), `server/dev.ts` (servidor local), `server/prueba.ts` (prueba).
 - `src/components/PanelPagoQr.tsx` (QR + subir comprobante), `Calificar.tsx`, `EntrarPuesto.tsx`; `src/pages/VendedorPedidos.tsx`; `src/lib/cliente.ts` (identidad del vecino sin login), `src/lib/imagen.ts` (compresión de la captura).

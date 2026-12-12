@@ -2,11 +2,13 @@
 import { Link } from 'react-router-dom'
 import { MapPin, Search, Store } from 'lucide-react'
 import type { Categoria } from '../types'
-import { useStore } from '../store'
+import { REFRESCO_MS, useSondeo, useStore } from '../store'
 import { useTitulo } from '../lib/useTitulo'
+import { PRECIO_MIN } from '../data/precios'
 import { CATEGORIAS } from '../data/seed'
 import BolsaCard from '../components/BolsaCard'
 import Logotipo from '../components/Logotipo'
+import SinBolsas from '../components/SinBolsas'
 import { Chip, Skeleton } from '../components/ui'
 
 export default function Home() {
@@ -16,8 +18,9 @@ export default function Home() {
 
   useTitulo(
     'Caserita · Comida del día a mitad de precio en Santa Cruz',
-    'Comida en buen estado a mitad de precio cerca de ti en Santa Cruz. Mirá qué es, reservá y recogé. Desde Bs 7.',
+    `Comida en buen estado a mitad de precio cerca de ti en Santa Cruz. Mira qué es, reserva y recoge. Desde Bs ${PRECIO_MIN}.`,
   )
+  useSondeo(true, REFRESCO_MS)
 
   const bolsas = cargando ? null : todas
 
@@ -111,14 +114,7 @@ export default function Home() {
           </div>
         )}
 
-        {visibles?.length === 0 && (
-          <div className="rounded-2xl border border-border bg-card p-8 text-center shadow-card">
-            <p className="text-sm font-bold text-ink">No hay bolsas con ese filtro</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Prueba otra categoría o vuelve más tarde: los negocios publican al cerrar.
-            </p>
-          </div>
-        )}
+        {visibles?.length === 0 && <SinBolsas filtrando={todas.length > 0} />}
 
         {visibles && visibles.length > 0 && (
           <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-5 lg:space-y-0 xl:grid-cols-3">

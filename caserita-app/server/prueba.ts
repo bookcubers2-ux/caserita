@@ -1,16 +1,33 @@
 export {}
 /**
- * Prueba de punta a punta de la API, en memoria y sin Telegram:
- * reservar → subir comprobante → (aceptación automática sin bot) → la casera
- * ve el pedido → lo entrega → el vecino califica → el rating cambia.
+ * Prueba de punta a punta de la API, en memoria y con Telegram, PagosYa y el
+ * reloj de mentira. Empieza siempre a las 17:00 de un viernes en Santa Cruz,
+ * para que los horarios de recojo no dependan de cuándo se la lance.
  * Correr con: npm run test:api
  */
 process.env.CASERITA_PGLITE = 'memory'
 delete process.env.DATABASE_URL
 delete process.env.TELEGRAM_BOT_TOKEN
 delete process.env.TELEGRAM_CHAT_ID
+delete process.env.PAGOSYA_API_KEY
+delete process.env.PAGOSYA_WEBHOOK_SECRET
+process.env.PAGOSYA_URL = 'https://pagosya.prueba'
 
+import { createHmac } from 'node:crypto'
 const { manejar } = await import('./app.ts')
+
+const reloj = Date.now
+let desfase = Date.parse('2027-01-15T17:00:00-04:00') - reloj()
+Date.now = () => reloj() + desfase
+const pasan = (segundos: number) => {
+  desfase += segundos * 1000
+}
+/** Adelanta el reloj hasta esa hora de Bolivia. */
+const irA = (hora: string, dia = 15) => {
+  const salto = Date.parse(`2027-01-${dia}T${hora}:00-04:00`) - Date.now()
+  if (salto < 0) throw new Error(`la prueba ya pasó de las ${hora} del ${dia}`)
+  desfase += salto
+}
 
 const CLIENTE = 'prueba-cliente-0001'
 let fallos = 0
@@ -23,7 +40,7 @@ function espera(cond: boolean, msg: string) {
   }
 }
 
-async function api(metodo: string, ruta: string, cuerpo?: unknown, cab: Record<string, string> = {}) {
+async function api(metodo: string, ruta: string, cuerpo?: unknown, cab: Record<string, string> = {}, crudo?: string) {
   const [path, qs] = ruta.split('?')
   const r = await manejar({
     metodo,
@@ -31,11 +48,13 @@ async function api(metodo: string, ruta: string, cuerpo?: unknown, cab: Record<s
     query: new URLSearchParams(qs ?? ''),
     cabecera: (n) => cab[n.toLowerCase()],
     cuerpo,
+    crudo,
   })
   return r
 }
 
 const cliente = { 'x-cliente-id': CLIENTE }
+const admin = { 'x-caserita-clave': 'caserita-dev' }
 
 console.log('1. catálogo')
 const salud = await api('GET', '/salud')
@@ -45,11 +64,16 @@ espera(bolsas.length >= 9, `hay ${bolsas.length} bolsas sembradas`)
 const b7 = bolsas.find((b) => b.id === 'b7')!
 espera(b7.vendedorId === 'v7', 'la salchipapa es del carrito de Don Grover')
 
-console.log('2. la casera entra con su PIN')
-const malPin = await api('POST', '/vendedor/entrar', { pin: '0000' })
-espera(malPin.status === 401, 'PIN equivocado rechazado')
-const entrada = await api('POST', '/vendedor/entrar', { pin: '4207' })
-espera(entrada.status === 200, 'PIN 4207 entra')
+console.log('2. la casera entra con su código')
+type Casera = { id: string; nombre: string; telefono: string; codigo: string; activo: boolean }
+const caseras = (await api('GET', '/admin/caseras', undefined, admin)).cuerpo as Casera[]
+const codigoDe = (id: string) => caseras.find((c) => c.id === id)!.codigo
+espera(caseras.length === 9 && caseras.every((c) => /^\d{6}$/.test(c.codigo)) && new Set(caseras.map((c) => c.codigo)).size === 9, 'cada una tiene un código propio de 6 números')
+const malPin = await api('POST', '/vendedor/entrar', { pin: codigoDe('v7') === '000000' ? '000001' : '000000' })
+espera(malPin.status === 401, 'código equivocado rechazado')
+espera((await api('POST', '/vendedor/entrar', { pin: '4207' })).status === 400, 'los viejos de 4 números ya no sirven')
+const entrada = await api('POST', '/vendedor/entrar', { pin: codigoDe('v7') })
+espera(entrada.status === 200, 'con el suyo entra')
 const token = (entrada.cuerpo as { token: string }).token
 const vend = { 'x-vendedor-token': token }
 const sinToken = await api('GET', '/vendedor/pedidos')
@@ -80,7 +104,7 @@ const pedidos = (await api('GET', '/vendedor/pedidos', undefined, vend)).cuerpo 
 const mio = pedidos.find((p) => p.id === reserva.id)
 espera(Boolean(mio), 'el pedido aparece en el panel del carrito')
 espera(mio?.cliente.nombre === 'Camila Áñez', 'con el nombre del cliente')
-const otraCasera = (await api('POST', '/vendedor/entrar', { pin: '4242' })).cuerpo as { token: string }
+const otraCasera = (await api('POST', '/vendedor/entrar', { pin: codigoDe('v6') })).cuerpo as { token: string }
 const ajeno = await api('PATCH', `/vendedor/pedidos/${reserva.id}/entregar`, undefined, { 'x-vendedor-token': otraCasera.token })
 espera(ajeno.status === 404, 'otra casera no puede entregar este pedido')
 const antes = await api('POST', `/reservas/${reserva.id}/calificar`, { estrellas: 5 }, cliente)
@@ -106,10 +130,25 @@ const b1 = (await api('GET', '/bolsas/b1')).cuerpo as { disponibles: number }
 espera(b1.disponibles === 4, 'el stock volvió')
 
 console.log('8. la casera publica')
-const pub = await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 3, precio: 7, horario: '20:00-21:00', titulo: 'Salchipapa de cierre', descripcion: 'Las últimas tres' }, vend)
+const pub = await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 3, precio: 12, horario: '20:00-21:00', titulo: 'Salchipapa de cierre', descripcion: 'Las últimas tres' }, vend)
 espera(pub.status === 201, 'publicación creada')
+for (const precio of [7, 21, 12.5, 'x']) {
+  const mala = await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 1, precio, horario: '20:00-21:00', titulo: 'No', descripcion: 'No' }, vend)
+  espera(mala.status === 400, `precio ${precio} rechazado`)
+}
+for (const precio of [8, 20]) {
+  const buena = await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 1, precio, horario: '20:00-21:00', titulo: 'Sí', descripcion: 'Sí' }, vend)
+  espera(buena.status === 201, `precio ${precio} aceptado`)
+}
 const pubs = (await api('GET', '/publicaciones', undefined, vend)).cuerpo as { titulo: string }[]
 espera(pubs.some((p) => p.titulo === 'Salchipapa de cierre'), 'aparece en su lista')
+const conNormal = (precioNormal?: unknown) =>
+  api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 1, precio: 10, precioNormal, horario: '20:00-21:00', titulo: 'Con precio normal', descripcion: 'x' }, vend)
+const precioTachado = async (r: { cuerpo: unknown }) =>
+  ((await api('GET', `/bolsas/${(r.cuerpo as { id: string }).id}`)).cuerpo as { precioViejo: number }).precioViejo
+espera((await precioTachado(await conNormal())) === 10, 'si no dice cuánto cuesta normalmente, no se inventa un descuento')
+espera((await precioTachado(await conNormal(25))) === 25, 'si lo dice, es el que sale tachado')
+espera((await Promise.all([9, 0, -5, 12.5, 2500, 'x'].map(conNormal))).every((r) => r.status === 400), 'y no puede ser menor que el de hoy ni un disparate')
 
 console.log('9. webhook de Telegram con acción ok')
 const res2 = (await api('POST', '/reservas', { bolsaId: 'b2', metodoPago: 'qr' }, cliente)).cuerpo as { id: string }
@@ -117,6 +156,617 @@ const wh = await api('POST', '/telegram/webhook', { callback_query: { id: 'x', d
 espera(wh.status === 200, 'webhook responde')
 const r2 = (await api('GET', `/reservas/${res2.id}`, undefined, cliente)).cuerpo as { estadoPago: string }
 espera(r2.estadoPago === 'rechazado', 'el rechazo desde Telegram se refleja')
+
+console.log('10. cuentas con la casera')
+type Cuenta = { vendedorId: string; ventasQr: number; ventasEfectivo: number; netoCentavos: number; pedidos: string[]; sinRecoger: number; porEntregar: number; porRevisar: number }
+const cuentaDe = async (v: string) =>
+  ((await api('GET', '/admin/cuentas', undefined, admin)).cuerpo as { cuentas: Cuenta[] }).cuentas.find((x) => x.vendedorId === v)
+espera((await api('GET', '/admin/cuentas')).status === 401, 'sin clave no se ven las cuentas')
+espera((await api('POST', '/admin/cuentas/v7/saldar', { pedidos: [reserva.id] })).status === 401, 'sin clave no se salda')
+const c1 = await cuentaDe('v7')
+espera(c1?.ventasQr === reserva.total && c1?.netoCentavos === reserva.total * 80, `QR de Bs ${reserva.total}: se le debe Bs ${(c1?.netoCentavos ?? 0) / 100}`)
+const ef7 = (await api('POST', '/reservas', { bolsaId: 'b7', metodoPago: 'efectivo' }, cliente)).cuerpo as { id: string }
+espera((await cuentaDe('v7'))?.ventasEfectivo === 0, 'el efectivo no cuenta hasta que se entrega')
+await api('PATCH', `/vendedor/pedidos/${ef7.id}/entregar`, undefined, vend)
+const c2 = await cuentaDe('v7')
+espera(c2?.netoCentavos === reserva.total * 80 - reserva.total * 20, 'el efectivo resta la comisión de 20 %')
+const qr7 = (await api('POST', '/reservas', { bolsaId: 'b7', metodoPago: 'qr' }, cliente)).cuerpo as { id: string }
+await api('POST', `/reservas/${qr7.id}/comprobante`, { imagen: `data:image/jpeg;base64,${relleno}` }, cliente)
+const c3 = await cuentaDe('v7')
+espera(c3?.netoCentavos === c2?.netoCentavos && c3?.porEntregar === 1, 'pagado sin entregar se avisa pero todavía no se debe')
+await api('PATCH', `/vendedor/pedidos/${qr7.id}/entregar`, undefined, vend)
+const ajena = await api('POST', '/admin/cuentas/v6/saldar', { pedidos: c2?.pedidos }, admin)
+espera(ajena.status === 409, 'no se saldan pedidos de otra casera')
+const [s1, s2] = await Promise.all([1, 2].map(() => api('POST', '/admin/cuentas/v7/saldar', { pedidos: c2?.pedidos }, admin)))
+espera([s1.status, s2.status].sort().join() === '200,409', 'dos toques a la vez: solo uno salda')
+const c4 = await cuentaDe('v7')
+espera(c4?.pedidos.length === 1 && c4.pedidos[0] === qr7.id && c4.netoCentavos === reserva.total * 80, 'la venta que entró después queda para la próxima')
+const hist = ((await api('GET', '/admin/cuentas', undefined, admin)).cuerpo as { historial: { netoCentavos: number; pedidos: number }[] }).historial
+espera(hist.length === 1 && hist[0].pedidos === 2 && hist[0].netoCentavos === c2?.netoCentavos, 'queda en el historial')
+const sinPagar = (await api('POST', '/reservas', { bolsaId: 'b7', metodoPago: 'qr' }, cliente)).cuerpo as { id: string }
+const sinDecir = await api('PATCH', `/vendedor/pedidos/${sinPagar.id}/entregar`, undefined, vend)
+espera(sinDecir.status === 409, 'con un QR sin confirmar, la casera tiene que decir cómo le pagaron')
+await api('PATCH', `/vendedor/pedidos/${sinPagar.id}/entregar`, { enEfectivo: false }, vend)
+const c5 = await cuentaDe('v7')
+espera(c5?.porRevisar === 1 && c5.netoCentavos === reserva.total * 80, 'entregado sin pago confirmado: se marca para revisar y no suma')
+
+console.log('11. QR automático con PagosYa (simulado)')
+// PagosYa y Telegram de mentira: se guarda lo que la app les manda.
+interface Checkout { id: string; order_id: string; amount: number; status: string; informa?: number }
+const remotos = new Map<string, Checkout>()
+const enviados: { url: string; clave: string; cuerpo: Record<string, unknown> }[] = []
+const avisos: string[] = []
+/** Lo que va en los botones de cada mensaje de Telegram, y los enlaces de WhatsApp. */
+const botones: string[] = []
+const enlaces: string[] = []
+const consultados: string[] = []
+let consultas = 0
+let sinRespuesta = false
+let vigenciaMs = 300_000
+let fallaCrear = 0
+const responder = (cuerpo: unknown, status = 200) => new Response(JSON.stringify(cuerpo), { status })
+globalThis.fetch = (async (entrada: string, init: RequestInit = {}) => {
+  const url = String(entrada)
+  if (url.startsWith('https://api.telegram.org/')) {
+    // Una foto llega como formulario y no trae texto que revisar.
+    const m = (typeof init.body === 'string' ? JSON.parse(init.body) : {}) as { text?: string; reply_markup?: { inline_keyboard: { callback_data?: string; url?: string }[][] } }
+    if (m.text && url.endsWith('/sendMessage')) avisos.push(m.text)
+    if (m.reply_markup) {
+      const lista = m.reply_markup.inline_keyboard.flat()
+      botones.push(lista.flatMap((b) => b.callback_data ?? []).join())
+      enlaces.push(...lista.flatMap((b) => b.url ?? []))
+    }
+    return responder({ ok: true, result: { message_id: avisos.length + 1 } })
+  }
+  if (!url.startsWith('https://pagosya.prueba/')) throw new Error(`la prueba no debería llamar a ${url}`)
+  if (url.includes('get-checkout-status')) {
+    consultas++
+    if (sinRespuesta) throw new Error('sin conexión')
+    const c = [...remotos.values()].find((x) => url.endsWith(`checkout_id=${x.id}`))
+    if (c) consultados.push(c.order_id)
+    return c ? responder({ status: c.status, amount: c.informa ?? c.amount, order_id: c.order_id }) : responder({ error: 'NOT_FOUND' }, 404)
+  }
+  const cuerpo = JSON.parse(String(init.body)) as Record<string, unknown>
+  enviados.push({ url, clave: new Headers(init.headers).get('authorization') ?? '', cuerpo })
+  if (fallaCrear) return responder({ error: 'COMMISSION_PAYMENT_OVERDUE' }, fallaCrear)
+  const orden = String(cuerpo.order_id)
+  const c = remotos.get(orden) ?? { id: `chk-${remotos.size + 1}`, order_id: orden, amount: Number(cuerpo.amount), status: 'pending' }
+  remotos.set(orden, c)
+  return responder({
+    success: true, checkout_id: c.id, order_id: orden, amount: c.amount, status: c.status,
+    expires_at: new Date(Date.now() + vigenciaMs).toISOString(), qr: { data_url: 'data:image/png;base64,QUJD' },
+  })
+}) as typeof fetch
+
+type Cobro = { estado: string; qr?: string; segundos?: number }
+/** Cada pedido lo hace un vecino distinto: uno solo no puede tener más de tres sin pagar. */
+const vecinos = new Map<string, Record<string, string>>()
+const pedir = async (bolsa: string, metodoPago = 'qr') => {
+  const quien = { 'x-cliente-id': `vecino-prueba-${vecinos.size + 1}` }
+  const r = (await api('POST', '/reservas', { bolsaId: bolsa, metodoPago, nombre: 'Camila', telefono: '70012345' }, quien)).cuerpo as { id: string; codigo: string; total: number; pagarHasta?: number }
+  vecinos.set(r.id, quien)
+  return r
+}
+const de = (id: string) => vecinos.get(id)!
+const cobrar = async (id: string) => await api('POST', `/reservas/${id}/cobro`, undefined, de(id))
+const verCobro = async (id: string) => (await api('GET', `/reservas/${id}/cobro`, undefined, de(id))).cuerpo as Cobro
+type Reserva = { estado: string; estadoPago: string; metodoPago: string; referenciaPago?: string; canceladaPor?: string; pagarHasta?: number; devolucion?: { monto: number; hecha: boolean } }
+const verReserva = async (id: string) => (await api('GET', `/reservas/${id}`, undefined, de(id))).cuerpo as Reserva
+const avisar = async (orden: string, secreto = 'secreto-prueba') => {
+  const crudo = JSON.stringify({ event: 'checkout.completed', data: { order_id: orden, checkout_id: remotos.get(orden)?.id } })
+  return api('POST', '/pagosya/webhook', JSON.parse(crudo), { 'x-pagosya-signature': createHmac('sha256', secreto).update(crudo).digest('hex') }, crudo)
+}
+/** El otro formato de PagosYa: firma con hora, y la referencia más adentro y con otro nombre. */
+const avisarConHora = async (orden: string, haceSegundos = 0) => {
+  const crudo = JSON.stringify({ id: 'evt-1', event: 'checkout.completed', data: { transaccion: { referencia: orden } } })
+  const t = Math.floor(Date.now() / 1000) - haceSegundos
+  const hash = createHmac('sha256', 'secreto-prueba').update(`${t}.${crudo}`).digest('hex')
+  return api('POST', '/pagosya/webhook', JSON.parse(crudo), { 'x-pagosya-signature': `t=${t},v1=${hash}` }, crudo)
+}
+const automatico = async () => ((await api('GET', '/pagos')).cuerpo as { qrAutomatico: boolean }).qrAutomatico
+
+// Puesto de prueba con stock de sobra.
+const amplia = (await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 50, precio: 14, horario: '20:00-21:00', titulo: 'Para cobrar', descripcion: 'x' }, vend)).cuerpo as { id: string }
+
+const a1 = await pedir(amplia.id)
+espera(!(await automatico()) && (await cobrar(a1.id)).status === 503, 'sin clave de PagosYa queda apagado')
+process.env.PAGOSYA_API_KEY = 'sk_test_x'
+process.env.VERCEL_ENV = 'production'
+espera(!(await automatico()), 'una clave de prueba no se usa en el sitio real')
+delete process.env.VERCEL_ENV
+process.env.PAGOSYA_API_KEY = 'pk_live_x'
+process.env.PAGOSYA_WEBHOOK_SECRET = 'secreto-prueba'
+process.env.CASERITA_SECRETO = 'caserita-dev' // la misma clave de antes: si no, se usaría la del bot
+process.env.TELEGRAM_BOT_TOKEN = 't'
+process.env.TELEGRAM_CHAT_ID = '1'
+espera(await automatico(), 'con clave real se enciende')
+
+const ajenoCobro = await api('POST', `/reservas/${a1.id}/cobro`, undefined, { 'x-cliente-id': 'otro-cliente-0002' })
+espera(ajenoCobro.status === 404, 'nadie puede pedir el QR del pedido de otro')
+const [t1, t2] = await Promise.all([cobrar(a1.id), cobrar(a1.id)])
+espera((t1.cuerpo as Cobro).estado === 'pendiente' && (t2.cuerpo as Cobro).estado === 'pendiente' && remotos.size === 1, 'dos toques a la vez: un solo cobro')
+const e1 = enviados[0]
+espera(e1.cuerpo.amount === 14 && e1.cuerpo.currency === 'BOB' && e1.cuerpo.order_id === `${a1.id}-1`, 'pide un QR de Bs 14 exactos para ese pedido')
+espera(e1.url.endsWith('/create-external-checkout') && e1.clave === 'Bearer pk_live_x', 'a la dirección real y con la clave del servidor')
+espera(!JSON.stringify(e1.cuerpo).includes('Camila') && !JSON.stringify(e1.cuerpo).includes('70012345'), 'no manda datos del vecino')
+const antesDe = enviados.length
+const otraVez = (await cobrar(a1.id)).cuerpo as Cobro
+espera(enviados.length === antesDe && otraVez.qr === 'data:image/png;base64,QUJD' && otraVez.segundos! > 290, 'al volver a entrar se muestra el mismo QR')
+
+espera((await verCobro(a1.id)).estado === 'pendiente' && consultas === 1, 'consulta si se pagó')
+await verCobro(a1.id)
+espera(consultas === 1, 'sin repetir la consulta antes de 15 segundos')
+espera((await avisar(`${a1.id}-1`, 'otro-secreto')).status === 401, 'un aviso con firma falsa se rechaza')
+const prematuro = await avisar(`${a1.id}-1`)
+espera((await verReserva(a1.id)).estadoPago === 'pendiente', 'un aviso firmado no alcanza si el banco no confirmó')
+espera(prematuro.status === 503, 'y se le pide a PagosYa que lo repita')
+remotos.get(`${a1.id}-1`)!.status = 'completed'
+await Promise.all([avisar(`${a1.id}-1`), avisar(`${a1.id}-1`)])
+const pagada = await verReserva(a1.id)
+espera(pagada.estadoPago === 'pagado' && pagada.referenciaPago === `PAGOSYA-${a1.id}-1`, 'con el pago confirmado el pedido queda pagado')
+espera(avisos.filter((x) => x.includes('PAGO CONFIRMADO')).length === 1, 'un aviso repetido se cuenta una sola vez')
+espera((await api('DELETE', `/reservas/${a1.id}`, undefined, de(a1.id))).status === 409, 'un pedido pagado no se cancela')
+espera(((await cobrar(a1.id)).cuerpo as Cobro).estado === 'pagado', 'y no se le crea otro QR')
+
+const anonima = { 'x-cliente-id': 'vecino-sin-celular-1' }
+const enEfectivo = (await api('POST', '/reservas', { bolsaId: amplia.id, metodoPago: 'efectivo', nombre: 'Camila', telefono: '' }, anonima)).cuerpo as { id: string }
+const cobrarAnonima = async () => await api('POST', `/reservas/${enEfectivo.id}/cobro`, undefined, anonima)
+espera((await cobrarAnonima()).status === 400 && !remotos.has(`${enEfectivo.id}-1`), 'quien reservó en efectivo sin celular no paga con QR hasta dejarlo: no habría cómo devolverle')
+await api('PUT', '/usuario', { nombre: 'Camila', telefono: '70012346' }, anonima)
+espera(((await cobrarAnonima()).cuerpo as Cobro).estado === 'pendiente', 'y con su celular ya puede')
+await api('DELETE', `/reservas/${enEfectivo.id}`, undefined, anonima)
+
+const otroFormato = await pedir(amplia.id)
+await cobrar(otroFormato.id)
+remotos.get(`${otroFormato.id}-1`)!.status = 'completed'
+espera((await avisarConHora(`${otroFormato.id}-1`, 400)).status === 401, 'un aviso firmado hace más de 5 minutos se rechaza')
+espera((await verReserva(otroFormato.id)).estadoPago === 'pendiente', 'y no cambia el pedido')
+espera((await avisarConHora(`${otroFormato.id}-1`)).status === 200 && (await verReserva(otroFormato.id)).estadoPago === 'pagado', 'entiende la firma con hora y encuentra el pedido aunque los campos se llamen distinto')
+espera((await api('POST', '/pagosya/webhook', { event: 'checkout.completed' }, { 'x-pagosya-signature': 't=1,v1=' + 'a'.repeat(64) }, '{}')).status === 401, 'una firma con hora inventada se rechaza')
+
+vigenciaMs = -1000
+const a2 = await pedir(amplia.id)
+espera(((await cobrar(a2.id)).cuerpo as Cobro).estado === 'vencido', 'un QR vencido se muestra como vencido')
+vigenciaMs = 300_000
+const n2 = (await cobrar(a2.id)).cuerpo as Cobro
+espera(n2.estado === 'pendiente' && remotos.has(`${a2.id}-2`), 'y se puede crear otro')
+remotos.get(`${a2.id}-2`)!.status = 'completed'
+espera((await verCobro(a2.id)).estado === 'pagado', 'el pago se detecta aunque el aviso no llegue')
+remotos.get(`${a2.id}-1`)!.status = 'completed'
+await avisar(`${a2.id}-1`)
+await avisar(`${a2.id}-1`)
+espera(avisos.filter((x) => x.includes('HAY QUE DEVOLVER Bs 14')).length === 1, 'si paga los dos QR, avisa una vez que hay que devolver')
+espera((await verReserva(a2.id)).referenciaPago === `PAGOSYA-${a2.id}-2`, 'y el pedido conserva su primer pago')
+
+vigenciaMs = 900
+const a0 = await pedir(amplia.id)
+espera(((await cobrar(a0.id)).cuerpo as Cobro).estado === 'vencido', 'con menos de un segundo ya cuenta como vencido')
+vigenciaMs = 300_000
+espera(((await cobrar(a0.id)).cuerpo as Cobro).estado === 'pendiente' && remotos.has(`${a0.id}-2`), 'y en ese mismo segundo se puede crear otro')
+
+vigenciaMs = -1000
+const a3 = await pedir(amplia.id)
+await cobrar(a3.id)
+vigenciaMs = 300_000
+remotos.get(`${a3.id}-1`)!.status = 'completed'
+const creados = enviados.length
+espera(((await cobrar(a3.id)).cuerpo as Cobro).estado === 'pagado' && enviados.length === creados, 'si pagó justo al vencer, no se le cobra de nuevo')
+
+const a4 = await pedir(amplia.id)
+await cobrar(a4.id)
+Object.assign(remotos.get(`${a4.id}-1`)!, { status: 'completed', informa: 1 })
+await avisar(`${a4.id}-1`)
+await avisar(`${a4.id}-1`)
+espera((await verReserva(a4.id)).estadoPago === 'pendiente' && avisos.filter((x) => x.includes('NO COINCIDE')).length === 1, 'un monto distinto no se da por pagado y avisa')
+
+const a5 = await pedir(amplia.id)
+await cobrar(a5.id)
+remotos.get(`${a5.id}-1`)!.status = 'completed'
+espera((await api('DELETE', `/reservas/${a5.id}`, undefined, de(a5.id))).status === 409, 'si acaba de pagar no puede cancelar')
+const a6 = await pedir(amplia.id)
+await cobrar(a6.id)
+remotos.get(`${a6.id}-1`)!.status = 'completed'
+espera((await api('PATCH', `/reservas/${a6.id}/efectivo`, undefined, de(a6.id))).status === 409, 'ni pasar a efectivo')
+const a7 = await pedir(amplia.id)
+await cobrar(a7.id)
+espera((await api('PATCH', `/reservas/${a7.id}/efectivo`, undefined, de(a7.id))).status === 200 && (await verReserva(a7.id)).metodoPago === 'efectivo', 'sin pagar, sí puede pasar a efectivo')
+remotos.get(`${a7.id}-1`)!.status = 'completed'
+await avisar(`${a7.id}-1`)
+espera((await verReserva(a7.id)).metodoPago === 'qr' && (await verReserva(a7.id)).estadoPago === 'pagado', 'y si al final pagó el QR, cuenta como QR')
+const a8 = await pedir(amplia.id)
+await cobrar(a8.id)
+espera((await api('DELETE', `/reservas/${a8.id}`, undefined, de(a8.id))).status === 204, 'sin pagar, sí puede cancelar')
+remotos.get(`${a8.id}-1`)!.status = 'completed'
+await avisar(`${a8.id}-1`)
+espera(avisos.filter((x) => x.includes('HAY QUE DEVOLVER Bs 14')).length === 2 && (await verReserva(a8.id)).estado === 'cancelada', 'si pagó después de cancelar, avisa para devolver')
+
+fallaCrear = 402
+const a9 = await pedir(amplia.id)
+const bloqueado = [await cobrar(a9.id), await cobrar(a9.id)]
+espera(bloqueado.every((x) => x.status === 503) && avisos.filter((x) => x.includes('bloqueó los QR')).length === 1, 'con la comisión vencida avisa una vez por Telegram')
+fallaCrear = 0
+espera(((await cobrar(a9.id)).cuerpo as Cobro).estado === 'pendiente' && remotos.has(`${a9.id}-1`), 'y al pagarla vuelve a funcionar con la misma referencia')
+
+console.log('12. paga en la app de su banco y no vuelve, y el aviso de PagosYa no llega')
+type EnPanel = { id: string; estado: string; estadoPago: string; metodoPago: string }
+const enPanel = async (id: string) => ((await api('GET', '/vendedor/pedidos', undefined, vend)).cuerpo as EnPanel[]).find((x) => x.id === id)!
+const entregar = (id: string, enEfectivo?: boolean) => api('PATCH', `/vendedor/pedidos/${id}/entregar`, { enEfectivo }, vend)
+const conQrDe = async (bolsa: string) => {
+  const r = await pedir(bolsa)
+  await cobrar(r.id)
+  return r.id
+}
+const conQr = () => conQrDe(amplia.id)
+const remoto = (id: string, intento = 1) => remotos.get(`${id}-${intento}`)!
+const tocar = (dato: string) => api('POST', '/telegram/webhook', { callback_query: { id: 'x', data: dato, message: { message_id: 7, chat: { id: 1 } } } })
+
+const d1 = await conQr()
+espera((await enPanel(d1)).estadoPago === 'pendiente', 'la casera ve que falta pagar')
+remoto(d1).status = 'completed'
+espera((await enPanel(d1)).estadoPago === 'pendiente', 'no pregunta al banco cada vez que se refresca')
+pasan(20)
+espera((await enPanel(d1)).estadoPago === 'pagado', 'a los segundos la casera lo ve pagado')
+espera(avisos.filter((x) => x.includes('PAGO CONFIRMADO') && x.includes(d1)).length === 1, 'y avisa una vez por Telegram')
+
+const d2 = await conQr()
+remoto(d2).status = 'completed'
+pasan(20)
+const lista = (await api('GET', '/reservas', undefined, de(d2))).cuerpo as EnPanel[]
+espera(lista.find((x) => x.id === d2)?.estadoPago === 'pagado', 'el vecino también lo ve al abrir sus pedidos')
+
+const d3 = await conQr()
+remoto(d3).status = 'expired'
+pasan(301)
+espera((await verCobro(d3)).estado === 'vencido', 'el QR vence sin pago')
+remoto(d3).status = 'completed'
+pasan(20)
+espera((await verCobro(d3)).estado === 'pagado', 'un pago que aparece después de vencer el QR se detecta')
+
+const d4 = await conQr()
+remoto(d4).status = 'expired'
+pasan(301)
+await cobrar(d4)
+remoto(d4).status = 'completed'
+pasan(20)
+espera(remotos.has(`${d4}-2`) && (await verCobro(d4)).estado === 'pagado', 'también si ya había creado otro QR')
+
+const d5 = await conQr()
+remoto(d5).status = 'expired'
+pasan(301)
+await enPanel(d5)
+pasan(601)
+await enPanel(d5)
+consultados.length = 0
+pasan(20)
+await api('GET', '/reservas', undefined, de(d5))
+espera(!consultados.includes(`${d5}-1`), 'por un QR que venció hace rato ya no se pregunta')
+
+const d6 = await conQr()
+pasan(20)
+sinRespuesta = true
+espera((await enPanel(d6))?.estadoPago === 'pendiente', 'si PagosYa no responde, el panel abre igual')
+sinRespuesta = false
+
+console.log('13. la casera entrega un pedido con QR sin confirmar')
+const admin2 = async () => (await cuentaDe('v7'))!
+const antes13 = await admin2()
+const f1 = await conQr()
+espera((await entregar(f1)).status === 409 && (await enPanel(f1)).estado === 'activa', 'sin decir cómo le pagaron no se cierra')
+espera((await entregar(f1, true)).status === 200, 'dice que cobró en efectivo')
+const f1p = await enPanel(f1)
+const tras13 = await admin2()
+espera(f1p.metodoPago === 'efectivo' && f1p.estadoPago === 'pagado' && tras13.ventasEfectivo === antes13.ventasEfectivo + 14 && tras13.porRevisar === antes13.porRevisar, 'cuenta como venta en efectivo')
+remoto(f1).status = 'completed'
+await avisar(`${f1}-1`)
+espera(avisos.filter((x) => x.includes('HAY QUE DEVOLVER') && x.includes(f1)).length === 1, 'si además paga el QR, avisa para devolver')
+
+const f2 = await conQr()
+await entregar(f2, false)
+const f2p = await enPanel(f2)
+espera(f2p.estado === 'entregada' && f2p.estadoPago === 'verificando' && (await admin2()).porRevisar === tras13.porRevisar + 1, 'dice que pagó con QR: se entrega y queda en revisión')
+espera(avisos.some((x) => x.includes('SIN PAGO CONFIRMADO') && x.includes(f2)) && botones.includes(`ok_${f2},no_${f2}`), 'y llega a Telegram con botones para responder')
+remoto(f2).status = 'completed'
+pasan(20)
+espera((await enPanel(f2)).estadoPago === 'pagado' && (await admin2()).ventasQr === tras13.ventasQr + 14, 'si el banco lo confirma después, cuenta como QR')
+await tocar(`no_${f2}`)
+espera((await enPanel(f2)).estadoPago === 'pagado', 'un botón viejo no deshace un pago confirmado')
+
+const f3 = await conQr()
+await entregar(f3, false)
+await tocar(`ok_${f3}`)
+espera((await enPanel(f3)).estadoPago === 'pagado' && (await admin2()).ventasQr === tras13.ventasQr + 28, '"Sí entró" lo suma como QR')
+const f4 = await conQr()
+await entregar(f4, false)
+await tocar(`no_${f4}`)
+const c13 = await admin2()
+espera(c13.porRevisar === tras13.porRevisar && c13.ventasQr === tras13.ventasQr + 28, '"No entró" lo cierra sin sumar')
+
+const f5 = await conQr()
+remoto(f5).status = 'completed'
+const justo = await entregar(f5, true)
+espera(justo.status === 409 && (justo.cuerpo as { error: string }).error.includes('Devuélvele los Bs 14'), 'si cobró en efectivo y el banco acaba de confirmar, se le dice que devuelva')
+espera((await entregar(f5)).status === 200 && (await enPanel(f5)).metodoPago === 'qr', 'y después lo entrega como QR')
+
+const f6 = await conQr()
+const [g1, g2] = await Promise.all([entregar(f6, true), entregar(f6, true)])
+const errores = [g1, g2].filter((x) => x.status !== 200).map((x) => (x.cuerpo as { error: string }).error)
+espera(errores.length === 1 && errores[0] === 'Este pedido ya fue cerrado', 'dos toques a la vez: se cierra una vez y no pide devolver nada')
+
+const f7 = await pedir(amplia.id)
+await cobrar(f7.id)
+await api('PATCH', `/reservas/${f7.id}/efectivo`, undefined, de(f7.id))
+remoto(f7.id).status = 'completed'
+espera(((await entregar(f7.id)).cuerpo as { error?: string }).error?.includes('Devuélvele') === true, 'también si el vecino había pasado a efectivo')
+
+const f8 = await conQr()
+const recoger = (id: string) => api('PATCH', `/reservas/${id}/recogida`, undefined, de(id))
+espera((await recoger(f8)).status === 409, 'el vecino no puede darlo por recogido sin pagar')
+remoto(f8).status = 'completed'
+espera((await recoger(f8)).status === 200 && (await enPanel(f8)).estadoPago === 'pagado', 'y si acaba de pagar, sí')
+
+console.log('14. un pedido con QR que no se paga vuelve a la venta a los 15 minutos')
+const publicar = async (horario: string, extra: Record<string, unknown> = {}, quien = vend) =>
+  (await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 10, precio: 14, horario, titulo: 'De prueba', descripcion: 'x', ...extra }, quien)).cuerpo as { id: string; estado: string }
+const quedan = async (bolsa: string) => ((await api('GET', `/bolsas/${bolsa}`)).cuerpo as { disponibles: number }).disponibles
+/** Cualquier vecino que abre la app: es lo que despierta la liberación. */
+const abrirApp = async () => (await api('GET', '/bolsas')).cuerpo as { id: string }[]
+const error = (r: { cuerpo: unknown }) => (r.cuerpo as { error: string }).error
+irA('18:00')
+const noche = (await publicar('20:00-23:00')).id
+
+const h1 = await pedir(noche)
+espera(h1.pagarHasta === Date.now() + 15 * 60_000 || Math.abs(h1.pagarHasta! - Date.now() - 15 * 60_000) < 2000, 'al vecino se le dice hasta qué hora puede pagar')
+pasan(14 * 60)
+await abrirApp()
+espera((await quedan(noche)) === 9 && (await verReserva(h1.id)).estado === 'activa', 'a los 14 minutos sigue apartado')
+pasan(61)
+await Promise.all([abrirApp(), abrirApp(), abrirApp()])
+espera((await quedan(noche)) === 10, 'a los 15 vuelve a la venta, una sola vez')
+espera((await verReserva(h1.id)).estado === 'vencida' && !(await enPanel(h1.id)), 'el vecino lo ve vencido y la casera ya no lo ve')
+const tardio = await cobrar(h1.id)
+espera(tardio.status === 409 && error(tardio).includes('Se acabó el tiempo'), 'ya no puede abrir un QR')
+espera((await api('PATCH', `/reservas/${h1.id}/efectivo`, undefined, de(h1.id))).status === 409, 'ni pasarlo a efectivo')
+espera((await api('DELETE', `/reservas/${h1.id}`, undefined, de(h1.id))).status === 409 && (await quedan(noche)) === 10, 'ni cancelarlo y sumar otra unidad')
+
+const h2 = await pedir(noche)
+pasan(14 * 60)
+await cobrar(h2.id)
+pasan(120)
+await abrirApp()
+espera((await verReserva(h2.id)).estado === 'activa', 'con un QR abierto en el minuto 14 se espera a que termine')
+remoto(h2.id).status = 'completed'
+await avisar(`${h2.id}-1`)
+espera((await verReserva(h2.id)).estadoPago === 'pagado', 'y si paga en esos minutos, vale')
+
+const h3 = await pedir(noche)
+pasan(14 * 60)
+await cobrar(h3.id)
+pasan(5 * 60 + 30)
+await abrirApp()
+espera((await verReserva(h3.id)).estado === 'activa', 'vencido el QR, se le da un minuto más al banco')
+pasan(45)
+const antesH3 = consultados.length
+await abrirApp()
+espera((await verReserva(h3.id)).estado === 'vencida' && consultados.slice(antesH3).includes(`${h3.id}-1`), 'después se libera, preguntando antes al banco')
+remoto(h3.id).status = 'completed'
+await avisar(`${h3.id}-1`)
+await avisar(`${h3.id}-1`)
+const h3r = await verReserva(h3.id)
+espera(h3r.estado === 'vencida' && h3r.devolucion?.monto === 14 && !h3r.devolucion.hecha, 'si el pago aparece después, queda anotado para devolver')
+espera(avisos.filter((x) => x.includes('HAY QUE DEVOLVER') && x.includes(h3.id)).length === 1, 'y avisa una sola vez')
+
+const h4 = await conQr()
+pasan(15 * 60 + 1)
+remoto(h4).status = 'completed'
+await abrirApp()
+espera((await verReserva(h4)).estadoPago === 'pagado', 'si había pagado y el aviso no llegó, se entera antes de liberar')
+
+const h5 = await conQr()
+pasan(16 * 60)
+sinRespuesta = true
+await abrirApp()
+espera((await verReserva(h5)).estado === 'activa', 'si PagosYa no contesta, espera')
+pasan(3600)
+await abrirApp()
+espera((await verReserva(h5)).estado === 'vencida', 'pero no más de una hora')
+sinRespuesta = false
+
+const h6 = await pedir(noche, 'efectivo')
+const h7 = await pedir(noche)
+await api('POST', `/reservas/${h7.id}/comprobante`, { imagen: `data:image/jpeg;base64,${relleno}` }, de(h7.id))
+const h8 = await pedir(noche)
+await api('POST', `/reservas/${h8.id}/comprobante`, { imagen: `data:image/jpeg;base64,${relleno}` }, de(h8.id))
+pasan(16 * 60)
+await tocar(`no_${h8.id}`)
+await abrirApp()
+espera((await verReserva(h6.id)).estado === 'activa', 'un pedido en efectivo no se libera')
+espera((await verReserva(h7.id)).estadoPago === 'verificando', 'uno con el comprobante en revisión tampoco')
+espera((await verReserva(h8.id)).estado === 'activa', 'si se rechaza el comprobante, tiene 15 minutos más')
+pasan(15 * 60 + 1)
+await abrirApp()
+espera((await verReserva(h8.id)).estado === 'vencida', 'y después sí se libera')
+
+console.log('15. la comida se vende solo el día que se publica')
+irA('22:40')
+const publicarMal = async (horario: string) => (await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 1, precio: 10, horario, titulo: 'No', descripcion: 'x' }, vend)).status
+espera((await Promise.all(['18:00-19:00', '08:00-09:00', 'mañana', '', '23:00-23:00', '25:00-26:00'].map(publicarMal))).every((x) => x === 400), 'no se publica con un horario que ya pasó, de mañana o mal escrito')
+const tarde = await pedir(noche)
+espera(error({ cuerpo: tarde }).includes('elige efectivo'), 'con menos de media hora para recoger no se ofrece QR')
+const conTiempo = await pedir(noche, 'efectivo')
+espera(Boolean(conTiempo.id), 'pero en efectivo sí')
+const enLista = async (id: string) => (await abrirApp()).some((b) => b.id === id)
+espera(await enLista(noche), 'antes de cerrar está a la venta')
+irA('23:00')
+espera(!(await enLista(noche)), 'al terminar el recojo sale de la venta')
+espera(error({ cuerpo: await pedir(noche, 'efectivo') }) === 'Esta comida ya no está a la venta', 'y no se puede reservar aunque alguien la tenga abierta')
+espera(((await api('GET', `/bolsas/${noche}`)).cuerpo as { enVenta: boolean }).enVenta === false, 'su página dice que ya no se vende')
+type Publicada = { id: string; estado: string; titulo: string }
+const misPublicaciones = async () => (await api('GET', '/publicaciones', undefined, vend)).cuerpo as Publicada[]
+espera((await misPublicaciones()).find((x) => x.id === noche)?.estado === 'cerrada', 'la casera la ve cerrada')
+const trasnoche = (await publicar('23:30-01:00')).id
+irA('00:30', 16)
+espera((await enLista(trasnoche)) && (await misPublicaciones()).some((x) => x.id === trasnoche), 'un carrito que cierra a la una sigue vendiendo pasada la medianoche')
+irA('10:00', 16)
+espera(!(await enLista(trasnoche)) && (await misPublicaciones()).length === 0, 'al día siguiente no queda nada de ayer')
+const deAntes = (await api('GET', '/publicaciones/anteriores', undefined, vend)).cuerpo as Publicada[]
+espera(deAntes.filter((x) => x.titulo === 'De prueba').length === 1 && deAntes.length <= 6, 'pero puede volver a publicar lo mismo sin escribirlo')
+
+const almuerzo = (await publicar('11:00-15:00')).id
+const j1 = await pedir(almuerzo, 'efectivo')
+espera((await api('DELETE', `/publicaciones/${almuerzo}`, undefined, { 'x-vendedor-token': otraCasera.token })).status === 404 && (await enLista(almuerzo)), 'otra casera no puede quitar su comida')
+espera((await api('DELETE', `/publicaciones/${almuerzo}`, undefined, vend)).status === 204 && !(await enLista(almuerzo)), 'ella sí, y deja de verse')
+espera(error({ cuerpo: await pedir(almuerzo, 'efectivo') }).includes('ya no está a la venta') && (await enPanel(j1.id)).estado === 'activa', 'nadie más reserva, y lo ya pedido sigue en pie')
+await api('DELETE', `/reservas/${j1.id}`, undefined, de(j1.id))
+espera(!(await enLista(almuerzo)), 'cancelar un pedido no la vuelve a poner a la venta')
+
+console.log('16. pagó y no vino a recoger')
+const v7 = async () => (await cuentaDe('v7'))!
+const v7Pedidos = async () => (await cuentaDe('v7'))?.pedidos ?? []
+const sopa = (await publicar('11:00-12:00')).id
+const k1 = await conQrDe(sopa)
+remoto(k1).status = 'completed'
+await avisar(`${k1}-1`)
+const k2 = (await pedir(sopa, 'efectivo')).id
+const antesK = await v7()
+espera(antesK.porEntregar >= 1 && !antesK.pedidos.includes(k1), 'mientras puede venir, todavía no se le debe')
+irA('12:00', 16)
+espera((await verReserva(k1)).estado === 'sin_recoger' && (await enPanel(k1)).estado === 'sin_recoger', 'al terminar el horario los dos lo ven sin recoger')
+const trasK = await v7()
+espera(trasK.pedidos.includes(k1) && trasK.ventasQr === antesK.ventasQr + 14 && trasK.sinRecoger >= 1, 'a la casera se le paga igual')
+espera(!trasK.pedidos.includes(k2) && trasK.ventasEfectivo === antesK.ventasEfectivo, 'uno en efectivo que no vino no suma ni resta')
+espera((await api('DELETE', `/reservas/${k2}`, undefined, de(k2))).status === 409, 'y ya no se puede cancelar')
+const saldo = await api('POST', '/admin/cuentas/v7/saldar', { pedidos: trasK.pedidos }, admin)
+espera(saldo.status === 200 && (saldo.cuerpo as { netoCentavos: number }).netoCentavos === trasK.netoCentavos, 'se salda como cualquier venta')
+espera((await entregar(k1)).status === 200 && !(await cuentaDe('v7'))?.pedidos.includes(k1), 'si llega tarde igual se lo puede entregar, y no se paga dos veces')
+const suCuenta = (await api('GET', '/vendedor/cuenta', undefined, vend)).cuerpo as { netoCentavos: number; ultimoPago?: { netoCentavos: number } }
+espera(suCuenta.netoCentavos === 0 && suCuenta.ultimoPago?.netoCentavos === trasK.netoCentavos, 'la casera ve su cuenta y el último pago')
+espera((await api('GET', '/vendedor/cuenta')).status === 401, 'nadie más la ve')
+
+console.log('17. la casera no tiene la comida: se devuelve todo')
+const pan = (await publicar('12:00-16:00')).id
+const noTengo = (id: string, quien = vend) => api('PATCH', `/vendedor/pedidos/${id}/no-tengo`, undefined, quien)
+type Devolucion = { id: string; monto: number; codigo: string; motivo: string; telefono: string; whatsapp?: string }
+const porDevolver = async () => ((await api('GET', '/admin/cuentas', undefined, admin)).cuerpo as { devoluciones: Devolucion[] }).devoluciones
+const deuda = async (id: string) => (await porDevolver()).filter((d) => d.id === `d-${id}`)
+
+const m1 = await conQrDe(pan)
+remoto(m1).status = 'completed'
+await avisar(`${m1}-1`)
+espera((await noTengo(m1, { 'x-vendedor-token': otraCasera.token })).status === 404, 'otra casera no puede cancelarlo')
+espera((await noTengo(m1)).status === 200 && (await noTengo(m1)).status === 409, 'lo cancela una sola vez')
+const m1r = await verReserva(m1)
+espera(m1r.estado === 'cancelada' && m1r.canceladaPor === 'casera' && m1r.devolucion?.monto === 14, 'el vecino ve quién canceló y que le devuelven todo')
+espera((await deuda(m1)).length === 1 && Boolean((await deuda(m1))[0].whatsapp?.startsWith('https://wa.me/59170012345?text=')), 'el equipo lo ve por devolver, con un botón para escribirle')
+espera(enlaces.some((x) => x.startsWith('https://wa.me/59170012345')) && avisos.some((x) => x.includes('HAY QUE DEVOLVER Bs 14') && x.includes(m1)), 'y le llega a Telegram')
+espera(!(await enLista(pan)), 'el producto sale de la venta')
+espera(!(await v7Pedidos()).includes(m1), 'y esa venta no se le paga a la casera')
+espera((await api('POST', `/admin/devoluciones/d-${m1}/hecha`)).status === 401, 'sin la clave no se anota nada')
+espera((await api('POST', `/admin/devoluciones/d-${m1}/hecha`, undefined, admin)).status === 200 && (await deuda(m1)).length === 0, 'al hacer la transferencia se anota')
+espera((await api('POST', `/admin/devoluciones/d-${m1}/hecha`, undefined, admin)).status === 409 && (await verReserva(m1)).devolucion?.hecha === true, 'una sola vez, y el vecino lo ve devuelto')
+
+const pan2 = (await publicar('12:00-16:00')).id
+const m2 = await conQrDe(pan2)
+const m3 = await conQrDe(pan2)
+const m4 = (await pedir(pan2, 'efectivo')).id
+remoto(m2).status = 'completed'
+await noTengo(m2)
+espera((await deuda(m2)).length === 1, 'si el vecino acababa de pagar, también se le devuelve')
+await noTengo(m3)
+espera((await deuda(m3)).length === 0 && avisos.some((x) => x.includes('NO TIENE EL PEDIDO') && x.includes(m3)), 'si no había pagado no hay nada que devolver, pero se le avisa')
+remoto(m3).status = 'completed'
+await avisar(`${m3}-1`)
+espera((await porDevolver()).some((d) => d.id === `d-${m3}-1`), 'y si paga el QR que tenía abierto, se anota para devolver')
+await noTengo(m4)
+espera((await verReserva(m4)).estado === 'cancelada' && (await deuda(m4)).length === 0, 'uno en efectivo se cancela sin devolución')
+
+const pan3 = (await publicar('12:00-16:00')).id
+const m5 = await conQrDe(pan3)
+remoto(m5).status = 'completed'
+await avisar(`${m5}-1`)
+await tocar(`dev_${m5}`)
+espera(botones.at(-1) === `devsi_${m5},devno_${m5}` && (await verReserva(m5)).estado === 'activa', 'el equipo también puede devolver desde Telegram, pero primero se le pregunta')
+await tocar(`devno_${m5}`)
+espera((await verReserva(m5)).estado === 'activa' && botones.at(-1)!.includes(`dev_${m5}`), 'si dice que no, todo sigue igual')
+await entregar(m5)
+await tocar(`devsi_${m5}`)
+await tocar(`devsi_${m5}`)
+const m5r = await verReserva(m5)
+espera(m5r.estado === 'cancelada' && m5r.canceladaPor === 'caserita' && (await deuda(m5)).length === 1 && !(await v7Pedidos()).includes(m5), 'si dice que sí, se devuelve aunque ya se hubiera entregado')
+espera(await enLista(pan3), 'y el producto sigue a la venta')
+
+const m6 = await pedir(pan3)
+await api('POST', `/reservas/${m6.id}/comprobante`, { imagen: `data:image/jpeg;base64,${relleno}` }, de(m6.id))
+await api('DELETE', `/reservas/${m6.id}`, undefined, de(m6.id))
+await tocar(`ok_${m6.id}`)
+espera((await deuda(m6.id)).length === 1, 'si se acepta el comprobante de un pedido cancelado, se anota para devolver')
+
+console.log('18. el aviso para la casera')
+const raro = (await publicar('13:00-16:00', { titulo: 'Sopa <b>rica</b> & segundo' })).id
+const w1 = await pedir(raro, 'efectivo')
+espera(avisos.at(-1)!.includes('Sopa &lt;b&gt;rica&lt;/b&gt; &amp; segundo'), 'un "<" en el nombre no rompe el mensaje de Telegram')
+espera(enlaces.at(-1)!.startsWith('https://wa.me/?text=') && avisos.at(-1)!.includes('no tiene WhatsApp guardado'), 'sin su celular, WhatsApp deja elegir el contacto')
+const datosV7 = { nombre: 'Carrito de Don Grover', tipo: 'Carrito', direccion: 'La Ramada', telefono: '+591 712-34567', lat: -17.79, lng: -63.19 }
+espera((await api('PUT', '/admin/caseras/v7', datosV7, admin)).status === 200, 'se guarda el celular de la casera')
+const w2 = await pedir(raro, 'efectivo')
+const mensajeW2 = decodeURIComponent(enlaces.at(-1)!.split('text=')[1])
+espera(enlaces.at(-1)!.startsWith('https://wa.me/59171234567?text=') && mensajeW2.includes(w2.codigo) && mensajeW2.includes('Cóbrale Bs 14'), 'el botón le escribe a ella con el código y lo que tiene que cobrar')
+espera(!mensajeW2.includes('70012345') && !mensajeW2.includes('Camila'), 'sin los datos del vecino')
+const w3 = await conQrDe(raro)
+remoto(w3).status = 'completed'
+await avisar(`${w3}-1`)
+espera(decodeURIComponent(enlaces.at(-1)!).includes('Ya está pagado, no le cobres'), 'si pagó con QR, le dice que no cobre')
+await api('DELETE', `/reservas/${w1.id}`, undefined, de(w1.id))
+espera(avisos.at(-1)!.includes('EL VECINO CANCELÓ') && decodeURIComponent(enlaces.at(-1)!).includes('ya no lo guardes'), 'si el vecino cancela, también hay un botón para avisarle')
+
+console.log('19. el equipo agrega caseras y cambia códigos')
+const nueva = { nombre: 'Doña Rosa', tipo: 'Puesto', direccion: 'Mercado Abasto', telefono: '76543210', lat: -17.8, lng: -63.2 }
+const crear = (cambios: Record<string, unknown>) => api('POST', '/admin/caseras', { ...nueva, ...cambios }, admin)
+espera((await api('POST', '/admin/caseras', nueva)).status === 401, 'sin la clave no se puede')
+espera((await Promise.all([{ nombre: ' ' }, { telefono: '3345678' }, { telefono: '' }, { lat: -63.2, lng: -17.8 }, { lat: '' }].map(crear))).every((x) => x.status === 400), 'con datos incompletos o la ubicación al revés, no se guarda')
+const alta = await crear({})
+const rosa = alta.cuerpo as Casera
+espera(alta.status === 201 && /^\d{6}$/.test(rosa.codigo) && rosa.telefono === '76543210', 'se crea con su código')
+const entra = async (codigo: string, ip = '10.0.0.1') => api('POST', '/vendedor/entrar', { pin: codigo }, { 'x-real-ip': ip })
+const tokenRosa = { 'x-vendedor-token': ((await entra(rosa.codigo)).cuerpo as { token: string }).token }
+const deRosa = (await publicar('13:00-16:00', { titulo: 'Majadito' }, tokenRosa)).id
+const laDeRosa = ((await abrirApp()) as { id: string; vendedor: { nombre: string; rating: number; opiniones: number } }[]).find((x) => x.id === deRosa)!
+espera(laDeRosa.vendedor.nombre === 'Doña Rosa' && laDeRosa.vendedor.opiniones === 0 && laDeRosa.vendedor.rating === 0, 'entra, publica y no aparece con estrellas inventadas')
+const cambiar = (cambio: Record<string, unknown>) => api('PATCH', `/admin/caseras/${rosa.id}`, cambio, admin)
+const otroCodigo = ((await cambiar({ codigoNuevo: true })).cuerpo as Casera).codigo
+espera(otroCodigo !== rosa.codigo && (await entra(rosa.codigo)).status === 401, 'al cambiarle el código, el viejo deja de servir')
+espera((await api('GET', '/vendedor/pedidos', undefined, tokenRosa)).status === 401, 'y el celular que entró con él queda afuera')
+const tokenRosa2 = { 'x-vendedor-token': ((await entra(otroCodigo)).cuerpo as { token: string }).token }
+await cambiar({ activo: false })
+espera(!(await enLista(deRosa)) && (await entra(otroCodigo)).status === 401 && (await api('GET', '/vendedor/pedidos', undefined, tokenRosa2)).status === 401, 'en pausa no vende ni puede entrar')
+await cambiar({ activo: true })
+espera((await enLista(deRosa)) && (await api('GET', '/vendedor/pedidos', undefined, tokenRosa2)).status === 200, 'y al reactivarla vuelve todo')
+const prueba = []
+for (let i = 0; i < 11; i++) prueba.push((await entra(otroCodigo === '000000' ? '000001' : '000000', '10.0.0.9')).status)
+espera(prueba.slice(0, 10).every((x) => x === 401) && prueba[10] === 429, 'quien prueba códigos se bloquea al décimo intento')
+espera((await entra(otroCodigo, '10.0.0.9')).status === 429 && (await entra(otroCodigo, '10.0.0.2')).status === 200, 'solo esa conexión, no las demás')
+pasan(15 * 60 + 1)
+espera((await entra(otroCodigo, '10.0.0.9')).status === 200, 'y a los 15 minutos puede volver a probar')
+
+console.log('20. lo que se le pide al vecino')
+const vecino = { 'x-cliente-id': 'vecino-limites-1' }
+const reservar = (cuerpo: Record<string, unknown>, quien = vecino) => api('POST', '/reservas', { bolsaId: deRosa, ...cuerpo }, quien)
+const sinCelular = await reservar({ metodoPago: 'qr', nombre: 'Luis' })
+espera(sinCelular.status === 400 && error(sinCelular).includes('celular'), 'con QR hay que dejar un celular')
+espera((await reservar({ metodoPago: 'qr', telefono: '3345678' })).status === 400, 'que sea de verdad un celular')
+const conCelular = await reservar({ metodoPago: 'qr', telefono: '+591 765 43210' })
+espera(conCelular.status === 201, 'con su celular, sí')
+espera((await reservar({ metodoPago: 'qr', telefono: '' })).status === 201, 'la siguiente vez ya está guardado')
+espera((await reservar({ metodoPago: 'efectivo' }, { 'x-cliente-id': 'vecino-limites-2' })).status === 201, 'en efectivo es opcional')
+espera((await reservar({ metodoPago: 'efectivo' })).status === 201, 'puede tener tres sin pagar')
+const cuarto = await reservar({ metodoPago: 'efectivo' })
+espera(cuarto.status === 409 && error(cuarto).includes('3 pedidos sin pagar'), 'pero no un cuarto')
+await api('DELETE', `/reservas/${(conCelular.cuerpo as { id: string }).id}`, undefined, vecino)
+espera((await reservar({ metodoPago: 'efectivo' })).status === 201, 'si cancela uno, puede reservar otro')
+
+process.env.DATABASE_URL = 'postgres://no-se-usa'
+espera((await api('POST', '/reiniciar', undefined, admin)).status === 403, 'en la base real no se puede reiniciar, ni con la clave')
+delete process.env.DATABASE_URL
+espera((await api('POST', '/reiniciar')).status === 200, 'reiniciar borra también los cobros y las devoluciones')
 
 console.log(fallos === 0 ? '\nTODO OK' : `\n${fallos} FALLAS`)
 process.exit(fallos === 0 ? 0 : 1)

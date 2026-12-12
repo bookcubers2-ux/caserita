@@ -22,16 +22,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
  * El cuerpo se lee crudo y se decodifica como UTF-8 a mano: el parser de
  * Vercel estropeaba las tildes y las eñes ("Áñez" llegaba roto).
  */
-async function leerCuerpo(req: VercelRequest): Promise<unknown> {
+async function leerCuerpo(req: VercelRequest): Promise<{ cuerpo: unknown; crudo?: string }> {
   try {
     const trozos: Buffer[] = []
     for await (const t of req) trozos.push(typeof t === 'string' ? Buffer.from(t) : (t as Buffer))
     if (trozos.length) {
       const texto = Buffer.concat(trozos).toString('utf8')
       try {
-        return JSON.parse(texto)
+        return { cuerpo: JSON.parse(texto), crudo: texto }
       } catch {
-        return texto
+        return { cuerpo: texto, crudo: texto }
       }
     }
   } catch {
@@ -40,19 +40,19 @@ async function leerCuerpo(req: VercelRequest): Promise<unknown> {
   const b = req.body
   if (typeof b === 'string') {
     try {
-      return JSON.parse(b)
+      return { cuerpo: JSON.parse(b), crudo: b }
     } catch {
-      return b
+      return { cuerpo: b, crudo: b }
     }
   }
   if (Buffer.isBuffer(b)) {
     try {
-      return JSON.parse(b.toString('utf8'))
+      return { cuerpo: JSON.parse(b.toString('utf8')), crudo: b.toString('utf8') }
     } catch {
-      return b.toString('utf8')
+      return { cuerpo: b.toString('utf8'), crudo: b.toString('utf8') }
     }
   }
-  return b
+  return { cuerpo: b }
 }
 
 async function atender(req: VercelRequest, res: VercelResponse) {
@@ -66,7 +66,7 @@ async function atender(req: VercelRequest, res: VercelResponse) {
       const v = req.headers[n.toLowerCase()]
       return Array.isArray(v) ? v[0] : v
     },
-    cuerpo: await leerCuerpo(req),
+    ...(await leerCuerpo(req)),
   })
   res.setHeader('Cache-Control', 'no-store')
   if (r.status === 204) return res.status(204).end()

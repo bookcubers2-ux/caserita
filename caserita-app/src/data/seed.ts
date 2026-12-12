@@ -384,7 +384,7 @@ export const PLANTILLA_POR_CATEGORIA: Record<
  * único que se reserva es el contenido.
  */
 export const TEXTO_SORPRESA =
-  'Contenido sorpresa. Sabés el comercio y la categoría; lo que va adentro lo descubrís al recoger.'
+  'Contenido sorpresa. Sabes el comercio y la categoría; lo que va adentro lo descubres al recoger.'
 
 /** Fotos con las que el vendedor puede ilustrar lo que publica. */
 export const FOTOS_DISPONIBLES: { src: string; etiqueta: string }[] = [
