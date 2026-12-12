@@ -41,7 +41,7 @@ function Franja() {
   if (!visible) return null
   return (
     <div role="note" className="sticky top-0 z-[60] flex h-10 items-center justify-center gap-2 bg-ambar px-4 text-sm font-semibold text-ink">
-      <span className="truncate">Demostración: negocios y pedidos de ejemplo</span>
+      <span className="truncate">Demostración: datos de ejemplo</span>
       {enDemo && (
         <button type="button" onClick={() => cambiarDemo(false)} className={BOTON}>
           Salir
