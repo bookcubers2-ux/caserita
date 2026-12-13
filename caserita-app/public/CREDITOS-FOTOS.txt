@@ -80,3 +80,23 @@ feria.jpg
     autor   : MikaDeViacha
     licencia: CC BY-SA 4.0
     fuente  : https://commons.wikimedia.org/wiki/File:Mujeres_preparando_y_sirviendo_chicharr%C3%B3n_de_chancho.jpg
+
+
+Fotos de comida de locales (agregadas en diciembre de 2026)
+===========================================================
+
+Todas de Wikimedia Commons y con licencia CC0 (dominio público): se pueden usar sin
+condiciones. Se anotan igual por cortesía. Aquí se recortaron a 800x600.
+
+pizza.jpg        Ortolana pizza - Nanninella.jpg · Andy Li
+hamburguesa.jpg  Burgers and Fries (Unsplash).jpg · Quentin Lagache
+sushi.jpg        Sashimi y sushi en el Mercado Municipal de Sao Paulo.jpg · Wilfredo Rodríguez (Wilfredor)
+pollo.jpg        Chicken leg quarter 20260412 145303.jpg · Vauia Rex
+pasta.jpg        Spaghetti in Caffe Tonino, Connaught Place, Delhi, India.jpg · Contrapunctus-1
+bowl.jpg         Butter chicken rice bowl - chaiiwala 2024-02-10.jpg · Andy Li
+cafe.jpg         Coffee-morning-breakfast-croissant (24300690486).jpg · www.Pixel.la Free Stock Photos
+torta.jpg        Piece of chocolate cake on a white plate decorated with chocolate sauce.jpg · Daria Yakovleva
+frutas.jpg       Fruit salad with nuts.jpg · www.Pixel.la Free Stock Photos
+panaderia.jpg    Items in GAIL's Bakery, Seven Dials, Brighton 1 2024-03-15.jpg · Andy Li
+
+Cada una está en https://commons.wikimedia.org/wiki/File: seguido del nombre de la obra.

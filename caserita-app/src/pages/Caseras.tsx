@@ -77,7 +77,7 @@ function Formulario({
     <form onSubmit={guardar} className="space-y-4 rounded-3xl border border-brand/40 bg-card p-5 shadow-suave lg:max-w-xl">
       <h2 className="text-base font-extrabold text-ink">{inicial ? `Corregir: ${inicial.nombre}` : 'Nuevo negocio'}</h2>
       <Campo nombre="Nombre del negocio">
-        <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Ej. Pan de Doña Lidia" className={CASILLERO} />
+        <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Ej. Café La Vitrina" className={CASILLERO} />
       </Campo>
       <Campo nombre="Qué tipo de negocio es">
         <input value={tipo} onChange={(e) => setTipo(e.target.value)} maxLength={40} placeholder="Ej. Panadería, pollería, puesto de pan" className={CASILLERO} />

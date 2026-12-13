@@ -61,15 +61,16 @@ interface Estado {
 const PIN_DEMO = new Map(VENDEDORES.map((v, i) => [String(100001 + i), v.id]))
 
 // La versión sube cuando cambia el catálogo de muestra o la forma del estado.
-const CLAVE = 'estado:v8'
+const CLAVE = 'estado:v9'
 
 /** Opiniones y entregas de ejemplo: en la app de verdad cada negocio empieza en cero. */
 const DE_MUESTRA: Record<string, { entregados: number; opiniones: [string, number, string][] }> = {
-  v1: { entregados: 34, opiniones: [['Camila', 5, 'El pan seguía tibio.'], ['Jorge', 5, 'Alcanzó para toda la casa.'], ['Rosa', 4, '']] },
-  v2: { entregados: 21, opiniones: [['Marcelo', 5, 'Porción grande y bien atendido.'], ['Ana', 4, 'Rica la sopa.']] },
+  v1: { entregados: 34, opiniones: [['Camila', 5, 'Todo seguía fresco.'], ['Jorge', 5, 'Alcanzó para toda la casa.'], ['Rosa', 4, '']] },
+  v2: { entregados: 21, opiniones: [['Marcelo', 5, 'Porción grande y bien atendido.'], ['Ana', 4, 'La hamburguesa estaba recién hecha.']] },
   v3: { entregados: 47, opiniones: [['Lucía', 5, 'Mis hijos felices.'], ['Diego', 5, ''], ['Carla', 4, 'Muy rico, llegué justo a tiempo.']] },
   v5: { entregados: 15, opiniones: [['Pablo', 5, 'Crocantes todavía.'], ['Sofía', 4, '']] },
-  v8: { entregados: 9, opiniones: [['Luis', 5, 'El mejor cuerito.']] },
+  v4: { entregados: 28, opiniones: [['Andrea', 5, 'La pizza todavía estaba caliente.'], ['Mateo', 4, '']] },
+  v8: { entregados: 9, opiniones: [['Luis', 5, 'Fresco y bien armado.']] },
   v9: { entregados: 62, opiniones: [['Patricia', 5, 'Mucha comida por ese precio.'], ['Raúl', 4, ''], ['Elena', 5, 'Volvería todas las semanas.']] },
 }
 
