@@ -29,7 +29,7 @@ function Franja() {
 
   if (sinSenal) {
     return (
-      <div role="alert" className="sticky top-0 z-[60] flex h-10 items-center justify-center gap-2 bg-ink px-4 text-sm font-semibold text-background">
+      <div role="alert" className="sticky top-0 z-[60] flex h-10 items-center justify-center gap-2 bg-ambar px-4 text-sm font-semibold text-ink">
         <WifiOff className="size-4 shrink-0" aria-hidden />
         <span className="truncate">{actualizadoEn ? `Sin señal · datos de las ${horaCorta(actualizadoEn)}` : 'Sin señal'}</span>
         <button type="button" onClick={() => void refrescar()} className={BOTON}>

@@ -6,6 +6,7 @@ import type {
   DatosCasera,
   MetodoPago,
   MiCuenta,
+  CambioPublicacion,
   NuevaPublicacion,
   Opinion,
   Publicacion,
@@ -148,9 +149,9 @@ export const getPublicacionesDeAntes = async () =>
 export const crearPublicacion = async (datos: NuevaPublicacion) =>
   local ? (await local).crearPublicacion(datos) : pedir<Publicacion>('/publicaciones', json('POST', datos))
 
-/** La saca de la venta. Los pedidos que ya le hicieron siguen en pie. */
-export const quitarPublicacion = async (id: string) =>
-  local ? (await local).quitarPublicacion(id) : pedir<void>(`/publicaciones/${id}`, json('DELETE'))
+/** Cambia cuántos le quedan, o la pausa y la vuelve a activar. */
+export const cambiarPublicacion = async (id: string, cambio: CambioPublicacion) =>
+  local ? (await local).cambiarPublicacion(id, cambio) : pedir<Publicacion>(`/publicaciones/${id}`, json('PATCH', cambio))
 
 export const getMiCuenta = async () => (local ? (await local).getMiCuenta() : pedir<MiCuenta>('/vendedor/cuenta'))
 

@@ -20,7 +20,7 @@ const PAGO: Record<string, { texto: string; clase: string }> = {
 const FALTA_PAGAR = { texto: 'Falta pagar', clase: PAGO.pendiente.clase }
 
 const QUIEN_CANCELO = {
-  vecino: 'Lo canceló el vecino',
+  vecino: 'Lo canceló el cliente',
   casera: 'Lo cancelaste: no lo tenías',
   caserita: 'Lo canceló el equipo de Caserita',
 }
@@ -32,10 +32,10 @@ type Entregar = (r: ReservaConBolsa, enEfectivo?: boolean) => Promise<void>
  * y ella ya botó la comida, también es cierto que "no lo tiene", pero esa venta sí se le paga.
  */
 function preguntaNoTengo(r: ReservaConBolsa): string {
-  const devolver = `Al vecino se le devuelven Bs ${r.total} y esta venta no se te paga.`
-  if (r.estado === 'sin_recoger') return `¿El vecino vino a su hora y tú no tenías su pedido? ${devolver}`
+  const devolver = `Al cliente se le devuelven Bs ${r.total} y esta venta no se te paga.`
+  if (r.estado === 'sin_recoger') return `¿El cliente vino a su hora y tú no tenías su pedido? ${devolver}`
   return `¿Seguro que no tienes este pedido? ${
-    r.estadoPago === 'pagado' ? devolver : 'Se cancela y no le cobres nada al vecino.'
+    r.estadoPago === 'pagado' ? devolver : 'Se cancela y no le cobres nada al cliente.'
   } El producto sale de la venta.`
 }
 
@@ -86,7 +86,7 @@ function Pedido({
             {r.metodoPago === 'qr' ? 'QR' : 'efectivo'}
           </p>
           <p className="mt-1 text-base text-ink">
-            <b>{r.cliente?.nombre || 'Vecino sin nombre'}</b>
+            <b>{r.cliente?.nombre || 'Cliente sin nombre'}</b>
             {tel && (
               <a href={`tel:${tel}`} className="ml-2 inline-flex min-h-11 items-center gap-1 text-brand-dark underline underline-offset-2">
                 <Phone className="size-3.5" aria-hidden /> {r.cliente?.telefono}
@@ -185,7 +185,7 @@ export default function PedidosPanel() {
   const { pedidosVendedor, panelListo, entregarPedido, rechazarPedido, mostrarToast } = useStore()
   const [aviso, setAviso] = useState<{ id: string; texto: string } | null>(null)
 
-  useTitulo('Pedidos · Caserita para negocios', 'Lo que los vecinos reservaron en tu negocio y qué falta entregar.')
+  useTitulo('Pedidos · Caserita para negocios', 'Lo que los clientes reservaron en tu negocio y qué falta entregar.')
 
   const con = (estado: ReservaConBolsa['estado']) => pedidosVendedor.filter((r) => r.estado === estado)
   const secciones = [
@@ -232,11 +232,11 @@ export default function PedidosPanel() {
       {panelListo && pedidosVendedor.length === 0 && (
         <Vacio titulo="Todavía no hay pedidos">
           <p className="mt-1 text-sm text-muted-foreground">
-            Cuando un vecino reserve algo tuyo, aparece aquí con su código y tu celular suena. Esta pantalla se actualiza sola.
+            Cuando un cliente reserve algo tuyo, aparece aquí con su código y tu celular suena. Esta pantalla se actualiza sola.
           </p>
           <div className="mt-5">
             <LinkButton to="/vendedor" variant="brand">
-              Publicar lo que me sobró
+              Ver mis productos
             </LinkButton>
           </div>
         </Vacio>

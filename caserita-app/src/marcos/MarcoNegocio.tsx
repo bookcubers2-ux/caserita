@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
-import { ChartNoAxesColumn, CircleHelp, CirclePlus, LogOut, Menu, Receipt, ScrollText, ShoppingBasket } from 'lucide-react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { ChartNoAxesColumn, CircleHelp, LogOut, Menu, Receipt, ScrollText, ShoppingBasket, Store } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { borrar, guardarTexto } from '../lib/almacen'
 import { prepararSonido, sonar } from '../lib/avisar'
@@ -15,9 +15,9 @@ import Logotipo from '../components/Logotipo'
 import { Enlace } from '../components/ui'
 
 const PESTANAS = [
+  { to: '/vendedor', nombre: 'Productos', Icono: Store },
   { to: '/vendedor/pedidos', nombre: 'Pedidos', Icono: Receipt },
-  { to: '/vendedor', nombre: 'Publicar', Icono: CirclePlus },
-  { to: '/vendedor/hoy', nombre: 'Mi día', Icono: ChartNoAxesColumn },
+  { to: '/vendedor/hoy', nombre: 'Ventas', Icono: ChartNoAxesColumn },
 ]
 
 /** Con qué parte abre la app quien tiene un negocio: la suya, hasta que elija ir a comprar. */
@@ -25,13 +25,13 @@ const CLAVE_MODO = 'modo'
 
 const OPCION = 'tap flex min-h-14 w-full items-center gap-3 border-b border-border text-left text-base font-semibold text-ink last:border-b-0'
 
-/** La barra oscura dice de un vistazo que esto no es la tienda: es la parte de los negocios. */
+/** La misma barra verde de la tienda, con la etiqueta que dice que esta es la parte de los negocios. */
 function Barra({ children }: { children?: React.ReactNode }) {
   return (
-    <header className="sticky top-[var(--franja,0px)] z-40 bg-ink text-background">
+    <header className="sticky top-[var(--franja,0px)] z-40 bg-brand text-primary-foreground">
       <div className="pagina flex h-14 items-center gap-3">
         <Logotipo conSimbolo className="text-xl" />
-        <span className="rounded-full bg-background/15 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider">Negocios</span>
+        <span className="rounded-full bg-primary-foreground px-2.5 py-0.5 text-xs font-bold text-brand-dark">Negocios</span>
         <div className="ml-auto flex min-w-0 items-center gap-1">{children}</div>
       </div>
     </header>
@@ -64,9 +64,11 @@ function Globo({ cuantos }: { cuantos: number }) {
   )
 }
 
-/** El panel de un negocio: sus pedidos, publicar y su cuenta. Sin código no se pasa de la puerta. */
+/** El panel de un negocio: sus productos, sus pedidos y sus ventas. Sin código no se pasa de la puerta. */
 export default function MarcoPanel() {
   const ir = useIr()
+  /** Agregar un producto ocupa toda la pantalla, sin barras: una sola cosa a la vez. */
+  const sinBarras = useLocation().pathname === '/vendedor/nuevo'
   const { sesion, pedidosVendedor, panelListo, cargarPedidosVendedor, salirVendedor, mostrarToast } = useStore()
   const [menu, setMenu] = useState(false)
   const [saliendo, setSaliendo] = useState(false)
@@ -120,6 +122,8 @@ export default function MarcoPanel() {
     )
   }
 
+  if (sinBarras) return <Outlet />
+
   const pestana = (ancha: boolean) =>
     PESTANAS.map(({ to, nombre, Icono }) => (
       <NavLink
@@ -129,7 +133,7 @@ export default function MarcoPanel() {
         viewTransition
         className={({ isActive }) =>
           ancha
-            ? `tap flex h-10 items-center gap-2 rounded-full px-4 text-sm font-bold ${isActive ? 'bg-background text-ink' : 'text-background/80 hover:text-background'}`
+            ? `tap flex h-10 items-center gap-2 rounded-full px-4 text-sm font-bold ${isActive ? 'bg-primary-foreground text-brand-dark' : 'hover:bg-primary-foreground/15'}`
             : `tap flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-xs ${isActive ? 'font-extrabold text-brand-dark' : 'font-semibold text-muted-foreground'}`
         }
       >
@@ -152,7 +156,7 @@ export default function MarcoPanel() {
           {pestana(true)}
         </nav>
         <span className="hidden min-w-0 truncate text-sm font-semibold opacity-90 sm:block">{sesion.vendedor.nombre}</span>
-        <button type="button" onClick={() => setMenu(true)} aria-label="Menú del negocio" className="tap grid size-11 shrink-0 place-items-center rounded-full hover:bg-background/15">
+        <button type="button" onClick={() => setMenu(true)} aria-label="Menú del negocio" className="tap grid size-11 shrink-0 place-items-center rounded-full hover:bg-primary-foreground/15">
           <Menu className="size-6" aria-hidden />
         </button>
       </Barra>

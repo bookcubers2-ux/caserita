@@ -122,6 +122,8 @@ export interface Publicacion {
   precioNormal?: number
   horario: string
   vendidas: number
+  /** Cuántos quedan para reservar. */
+  disponibles: number
   /** cerrada = terminó el recojo; quitada = la casera la sacó de la venta. */
   estado: 'activa' | 'agotada' | 'cerrada' | 'quitada'
   /** Lo que el vendedor escribió del producto. Si falta, se usa la plantilla. */
@@ -131,7 +133,14 @@ export interface Publicacion {
   imagen?: string
 }
 
-export type NuevaPublicacion = Omit<Publicacion, 'id' | 'vendidas' | 'estado'>
+export type NuevaPublicacion = Omit<Publicacion, 'id' | 'vendidas' | 'disponibles' | 'estado'>
+
+/** Lo que el negocio cambia de algo que ya publicó: cuántos le quedan, o pausarlo y volver a activarlo. */
+export interface CambioPublicacion {
+  /** Cuántos más (o menos, en negativo). Se suma en el servidor para no pisar un pedido que entró mientras tanto. */
+  sumar?: number
+  aLaVenta?: boolean
+}
 
 export interface Usuario {
   id: string

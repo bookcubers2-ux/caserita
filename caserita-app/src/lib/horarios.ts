@@ -67,10 +67,15 @@ export function leerHorario(texto: string, ahora = Date.now()): Recojo | null {
   return abreEn(recojo) < inicioDelDia(ahora) + DIA ? recojo : null
 }
 
-/** Lo que se propone al publicar: desde la media hora en curso y por dos horas. */
+/** Hasta qué hora se puede recoger, en tres opciones para tocar: dentro de una, dos o tres horas, en horas redondas. */
+export function finesSugeridos(ahora = Date.now()): string[] {
+  const siguiente = Math.ceil(ahora / (30 * MINUTO)) * 30 * MINUTO
+  return [1, 2, 3].map((horas) => horaCorta(siguiente + horas * 60 * MINUTO))
+}
+
+/** Lo que se propone al publicar: se puede recoger desde ya y por unas dos horas. */
 export function horarioSugerido(ahora = Date.now()): { inicio: string; fin: string } {
-  const inicio = Math.floor(ahora / (30 * MINUTO)) * 30 * MINUTO
-  return { inicio: horaCorta(inicio), fin: horaCorta(inicio + 120 * MINUTO) }
+  return { inicio: horaCorta(Math.floor(ahora / (30 * MINUTO)) * 30 * MINUTO), fin: finesSugeridos(ahora)[1] }
 }
 
 /** Cuándo se recoge, en palabras: "Hoy 18:00–19:00". */

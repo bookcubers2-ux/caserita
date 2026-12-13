@@ -12,6 +12,7 @@ import type {
   Cobro,
   MetodoPago,
   MiCuenta,
+  CambioPublicacion,
   NuevaPublicacion,
   Opinion,
   Publicacion,
@@ -72,6 +73,15 @@ const DE_MUESTRA: Record<string, { entregados: number; opiniones: [string, numbe
   v4: { entregados: 28, opiniones: [['Andrea', 5, 'La pizza todavía estaba caliente.'], ['Mateo', 4, '']] },
   v8: { entregados: 9, opiniones: [['Luis', 5, 'Fresco y bien armado.']] },
   v9: { entregados: 62, opiniones: [['Patricia', 5, 'Mucha comida por ese precio.'], ['Raúl', 4, ''], ['Elena', 5, 'Volvería todas las semanas.']] },
+}
+
+/** Lo que el negocio de ejemplo vendió otros días, para probar "Volver a vender". */
+const DE_OTROS_DIAS: Record<string, Publicacion[]> = {
+  v9: [
+    { id: 'antes-1', titulo: 'Bowl del día', descripcion: 'Arroz, garbanzos, verduras y pollo. Una porción.', categoria: 'Almuerzo', imagen: '/img/bowl.jpg', cantidad: 5, precio: 16, precioNormal: 35 },
+    { id: 'antes-2', titulo: 'Almuerzo completo', descripcion: 'Sopa y segundo. Una porción.', categoria: 'Almuerzo', imagen: '/img/almuerzo.jpg', cantidad: 8, precio: 12, precioNormal: 25 },
+    { id: 'antes-3', titulo: 'Torta de chocolate', descripcion: 'Una porción con crema.', categoria: 'Repostería', imagen: '/img/torta.jpg', cantidad: 4, precio: 10, precioNormal: 22 },
+  ].map((p) => ({ ...p, categoria: p.categoria as Categoria, horario: '20:00-22:00', vendidas: p.cantidad, disponibles: 0, estado: 'cerrada' })),
 }
 
 function estadoInicial(): Estado {
@@ -375,6 +385,7 @@ const armarPublicacion = (b: BolsaInterna): Publicacion => ({
   vendidas: estado.reservas
     .filter((r) => r.bolsaId === b.id && (r.estado === 'activa' || r.estado === 'entregada'))
     .reduce((s, r) => s + r.cantidad, 0),
+  disponibles: b.disponibles,
   titulo: b.titulo,
   descripcion: b.descripcion,
   imagen: b.imagen,
@@ -394,15 +405,23 @@ export async function getPublicaciones(): Promise<Publicacion[]> {
 }
 
 export async function getPublicacionesDeAntes(): Promise<Publicacion[]> {
-  return publicacionesDe(vendedorActual(), (b) => !esDeHoy(b)).slice(0, 6)
+  const vid = vendedorActual()
+  return [...publicacionesDe(vid, (b) => !esDeHoy(b)), ...(DE_OTROS_DIAS[vid] ?? [])].slice(0, 6)
 }
 
-export async function quitarPublicacion(id: string): Promise<void> {
+export async function cambiarPublicacion(id: string, { sumar = 0, aLaVenta }: CambioPublicacion): Promise<Publicacion> {
   const vid = vendedorActual()
   const b = estado.bolsas.find((x) => x.id === id && x.vendedorId === vid)
   if (!b) throw new ErrorApi('Publicación no encontrada', 404)
-  b.quitada = true
+  if (b.cierraEn <= Date.now()) throw new ErrorApi('Su horario ya terminó. Ponlo a la venta de nuevo', 409)
+  if (b.disponibles + sumar < 0 || b.cantidad + sumar < 1 || b.cantidad + sumar > 200) {
+    throw new ErrorApi('No se pudo cambiar. Revisa cuántos te quedan', 409)
+  }
+  b.cantidad += sumar
+  b.disponibles += sumar
+  if (aLaVenta !== undefined) b.quitada = !aLaVenta
   guardar()
+  return armarPublicacion(b)
 }
 
 export async function crearPublicacion(datos: NuevaPublicacion): Promise<Publicacion> {

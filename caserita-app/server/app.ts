@@ -656,6 +656,9 @@ async function vendedorDe(p: Peticion): Promise<string> {
   return id
 }
 
+/** Unidades de una sola publicación: más que esto casi siempre es un cero de más. */
+const CANTIDAD_MAX = 200
+
 type FilaPublicacion = FilaBolsa & { vendidas: number | string }
 
 const SQL_PUBLICACIONES = `
@@ -672,6 +675,7 @@ function armarPublicacion(b: FilaPublicacion) {
     precioNormal: b.precio_viejo > b.precio_nuevo ? b.precio_viejo : undefined,
     horario: `${b.recojo_inicio}-${b.recojo_fin}`,
     vendidas: Number(b.vendidas),
+    disponibles: b.disponibles,
     titulo: b.titulo,
     descripcion: b.descripcion,
     imagen: b.imagen,
@@ -717,6 +721,32 @@ async function quitarPublicacion(p: Peticion, id: string): Promise<Respuesta> {
   return { status: 204, cuerpo: undefined }
 }
 
+/**
+ * Cambia cuántos quedan, la pausa o la vuelve a activar mientras dure su horario. Todo en una sola
+ * orden a la base: si alguien reserva en ese mismo momento, no se vende de más.
+ */
+async function cambiarPublicacion(p: Peticion, id: string): Promise<Respuesta> {
+  const vendedorId = await vendedorDe(p)
+  const d = cuerpoObj(p)
+  const sumar = d.sumar === undefined ? 0 : Number(d.sumar)
+  if (!Number.isInteger(sumar) || Math.abs(sumar) > CANTIDAD_MAX) throw new ErrorHttp(400, 'Cantidad inválida')
+  const quitada = typeof d.aLaVenta === 'boolean' ? !d.aLaVenta : null
+  const ahora = Date.now()
+  const cambiada = await q(
+    `UPDATE bolsas SET cantidad = cantidad + $3::int, disponibles = disponibles + $3::int, quitada = COALESCE($4::boolean, quitada)
+     WHERE id = $1 AND vendedor_id = $2 AND cierra_en > $5
+       AND disponibles + $3::int >= 0 AND cantidad + $3::int BETWEEN 1 AND ${CANTIDAD_MAX}
+     RETURNING id`,
+    [id, vendedorId, sumar, quitada, ahora],
+  )
+  const pub = (await publicacionesDeHoy(vendedorId)).find((x) => x.id === id)
+  if (!pub) throw new ErrorHttp(404, 'Publicación no encontrada')
+  if (cambiada.length === 0) {
+    throw new ErrorHttp(409, pub.estado === 'cerrada' ? 'Su horario ya terminó. Ponlo a la venta de nuevo' : 'No se pudo cambiar. Revisa cuántos te quedan')
+  }
+  return ok(pub)
+}
+
 /** La app achica la foto antes de mandarla a unos 150 KB: más que esto no salió de ahí. */
 const FOTO_MAXIMA = 900_000
 const RUTA_FOTOS = '/api/fotos/'
@@ -752,7 +782,7 @@ async function crearPublicacion(p: Peticion): Promise<Respuesta> {
   if (!plantilla) throw new ErrorHttp(400, 'Categoría desconocida')
   const cantidad = Number(d.cantidad)
   const precio = Number(d.precio)
-  if (!Number.isFinite(cantidad) || cantidad < 1 || cantidad > 200) throw new ErrorHttp(400, 'Cantidad inválida')
+  if (!Number.isFinite(cantidad) || cantidad < 1 || cantidad > CANTIDAD_MAX) throw new ErrorHttp(400, 'Cantidad inválida')
   if (!precioValido(precio)) throw new ErrorHttp(400, ERROR_PRECIO)
   const precioNormal = d.precioNormal == null ? precio : Number(d.precioNormal)
   if (precioNormal !== precio && !precioNormalValido(precioNormal, precio)) throw new ErrorHttp(400, ERROR_PRECIO_NORMAL)
@@ -1627,6 +1657,7 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
     if (!b && m === 'GET') return ok(await publicacionesDeHoy(await vendedorDe(p)))
     if (b === 'anteriores' && m === 'GET') return ok(await publicacionesDeAntes(await vendedorDe(p)))
     if (!b && m === 'POST') return crearPublicacion(p)
+    if (b && m === 'PATCH') return cambiarPublicacion(p, b)
     if (b && m === 'DELETE') return quitarPublicacion(p, b)
   }
 

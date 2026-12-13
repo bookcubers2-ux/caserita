@@ -374,24 +374,24 @@ export const PLANTILLA_POR_CATEGORIA: Record<
 }
 
 
-/** Fotos para publicar cuando el negocio no tiene una propia a mano. */
-export const FOTOS_DISPONIBLES: { src: string; etiqueta: string }[] = [
-  { src: '/img/pizza.jpg', etiqueta: 'Pizza' },
-  { src: '/img/hamburguesa.jpg', etiqueta: 'Hamburguesa' },
-  { src: '/img/sushi.jpg', etiqueta: 'Sushi' },
-  { src: '/img/pollo.jpg', etiqueta: 'Pollo con papas' },
-  { src: '/img/pasta.jpg', etiqueta: 'Pasta' },
-  { src: '/img/bowl.jpg', etiqueta: 'Plato del día' },
-  { src: '/img/cafe.jpg', etiqueta: 'Café y croissant' },
-  { src: '/img/torta.jpg', etiqueta: 'Torta' },
-  { src: '/img/panaderia.jpg', etiqueta: 'Panadería' },
-  { src: '/img/frutas.jpg', etiqueta: 'Ensalada de frutas' },
-  { src: '/img/pan.jpg', etiqueta: 'Pan' },
-  { src: '/img/almuerzo.jpg', etiqueta: 'Almuerzo casero' },
-  { src: '/img/tucumanas.jpg', etiqueta: 'Tucumanas y empanadas' },
-  { src: '/img/salchipapa.jpg', etiqueta: 'Salchipapa' },
-  { src: '/img/chola.jpg', etiqueta: 'Sándwich' },
-  { src: '/img/verduras.jpg', etiqueta: 'Verduras' },
+/** Fotos para publicar cuando el negocio no tiene una propia a mano. Elegir una ya dice qué tipo de comida es. */
+export const FOTOS_DISPONIBLES: { src: string; etiqueta: string; categoria: Categoria }[] = [
+  { src: '/img/pizza.jpg', etiqueta: 'Pizza', categoria: 'Cena' },
+  { src: '/img/hamburguesa.jpg', etiqueta: 'Hamburguesa', categoria: 'Cena' },
+  { src: '/img/sushi.jpg', etiqueta: 'Sushi', categoria: 'Cena' },
+  { src: '/img/pollo.jpg', etiqueta: 'Pollo con papas', categoria: 'Almuerzo' },
+  { src: '/img/pasta.jpg', etiqueta: 'Pasta', categoria: 'Almuerzo' },
+  { src: '/img/bowl.jpg', etiqueta: 'Plato del día', categoria: 'Almuerzo' },
+  { src: '/img/cafe.jpg', etiqueta: 'Café y croissant', categoria: 'Pan del día' },
+  { src: '/img/torta.jpg', etiqueta: 'Torta', categoria: 'Repostería' },
+  { src: '/img/panaderia.jpg', etiqueta: 'Panadería', categoria: 'Pan del día' },
+  { src: '/img/frutas.jpg', etiqueta: 'Ensalada de frutas', categoria: 'Frutas' },
+  { src: '/img/pan.jpg', etiqueta: 'Pan', categoria: 'Pan del día' },
+  { src: '/img/almuerzo.jpg', etiqueta: 'Almuerzo casero', categoria: 'Almuerzo' },
+  { src: '/img/tucumanas.jpg', etiqueta: 'Tucumanas y empanadas', categoria: 'Cena' },
+  { src: '/img/salchipapa.jpg', etiqueta: 'Salchipapa', categoria: 'Cena' },
+  { src: '/img/chola.jpg', etiqueta: 'Sándwich', categoria: 'Cena' },
+  { src: '/img/verduras.jpg', etiqueta: 'Verduras', categoria: 'Frutas' },
 ]
 
 /** Las fotos de la app son de archivo: solo la que sacó el negocio muestra su comida. */

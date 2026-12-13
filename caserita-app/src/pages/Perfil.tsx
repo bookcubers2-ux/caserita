@@ -173,7 +173,7 @@ export default function Perfil() {
           </section>
 
           {/* La única puerta a la parte de los negocios: quien compra no necesita verla más que aquí. */}
-          <Enlace to={sesion ? '/vendedor/pedidos' : '/negocios'} className="tap flex min-h-14 items-center gap-3 rounded-2xl px-4 text-base text-muted-foreground hover:bg-surface">
+          <Enlace to={sesion ? '/vendedor' : '/negocios'} className="tap flex min-h-14 items-center gap-3 rounded-2xl px-4 text-base text-muted-foreground hover:bg-surface">
             <Store className="size-5 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1">
               {sesion ? (

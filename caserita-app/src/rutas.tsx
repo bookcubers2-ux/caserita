@@ -16,9 +16,10 @@ import Pedidos from './pages/Pedidos'
 import Perfil from './pages/Perfil'
 import Reglas from './pages/Reglas'
 import Reserva from './pages/Reserva'
-import MiDia from './pages/panel/MiDia'
+import Nuevo from './pages/panel/Nuevo'
 import PedidosPanel from './pages/panel/PedidosPanel'
-import Publicar from './pages/panel/Publicar'
+import Productos from './pages/panel/Productos'
+import Ventas from './pages/panel/Ventas'
 
 /** Solo rutas de esta misma app: nada de mandar a otro sitio con un enlace armado. */
 const rutaSegura = (ruta: string | null) => (ruta && /^\/(?!\/)[\w\-/]*$/.test(ruta) ? ruta : '/')
@@ -31,7 +32,7 @@ function entrarDemo({ request }: { request: Request }) {
 
 // Quien tiene un negocio abre la app en su panel, no en la tienda, salvo que haya elegido ir a comprar.
 if (window.location.pathname === '/' && leer<unknown>('sesion-vendedor', null) && leerTexto('modo') !== 'comprar') {
-  window.history.replaceState(null, '', '/vendedor/pedidos')
+  window.history.replaceState(null, '', '/vendedor')
 }
 
 // El iPhone ya anima solo cuando se vuelve deslizando el dedo. Hay que enterarse antes que el enrutador.
@@ -73,9 +74,10 @@ export const rutas = createBrowserRouter([
         path: 'vendedor',
         element: <MarcoPanel />,
         children: [
-          { index: true, element: <Publicar /> },
+          { index: true, element: <Productos /> },
+          { path: 'nuevo', element: <Nuevo /> },
           { path: 'pedidos', element: <PedidosPanel /> },
-          { path: 'hoy', element: <MiDia /> },
+          { path: 'hoy', element: <Ventas /> },
         ],
       },
       { path: 'cuentas', lazy: async () => ({ Component: (await import('./pages/Cuentas')).default }) },

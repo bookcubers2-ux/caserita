@@ -37,7 +37,7 @@ export default function Negocios() {
       <section className="space-y-4">
         <h1 className="text-3xl font-extrabold leading-tight text-ink lg:text-4xl">Lo que hoy no vendiste, véndelo antes de cerrar</h1>
         <p className="text-lg text-muted-foreground">
-          Publicas la comida del día que te sobró en buen estado. Los vecinos de tu zona la reservan con descuento y la recogen en tu local.
+          Publicas la comida del día que te sobró en buen estado. Los clientes de tu zona la reservan con descuento y la recogen en tu local.
         </p>
         <div className="space-y-3 sm:max-w-md">
           {escribir}
@@ -81,7 +81,7 @@ export default function Negocios() {
             </li>
           ))}
         </ul>
-        <p className="text-sm text-muted-foreground">Tú decides qué publicas, a qué precio y cuántos. Lo publicas con su nombre y su foto: el vecino ve qué compra.</p>
+        <p className="text-sm text-muted-foreground">Tú decides qué publicas, a qué precio y cuántos. Lo publicas con su nombre y su foto: el cliente ve qué compra.</p>
       </section>
 
       <section className="space-y-3">

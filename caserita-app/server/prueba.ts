@@ -665,6 +665,23 @@ espera(error({ cuerpo: await pedir(almuerzo, 'efectivo') }).includes('ya no est�
 await api('DELETE', `/reservas/${j1.id}`, undefined, de(j1.id))
 espera(!(await enLista(almuerzo)), 'cancelar un pedido no la vuelve a poner a la venta')
 
+console.log('15b. cambiar cuántos quedan y pausar')
+type Cambiada = { id: string; cantidad: number; disponibles: number; vendidas: number; estado: string }
+const tarta = (await publicar('11:00-15:00')).id
+const cambiarPub = async (cambio: unknown, quien: Record<string, string> = vend) => api('PATCH', `/publicaciones/${tarta}`, cambio, quien)
+const k9 = await pedir(tarta, 'efectivo')
+const mas = (await cambiarPub({ sumar: 3 })).cuerpo as Cambiada
+espera(mas.disponibles === 12 && mas.cantidad === 13 && mas.vendidas === 1, 'suma tres sin tocar lo ya reservado')
+espera(((await cambiarPub({ sumar: -12 })).cuerpo as Cambiada).estado === 'agotada', 'restar todo lo que queda la deja agotada')
+espera((await cambiarPub({ sumar: -1 })).status === 409, 'no se puede restar más de lo que queda')
+espera(((await cambiarPub({ sumar: 2 })).cuerpo as Cambiada).estado === 'activa' && (await enLista(tarta)), 'al sumar vuelve a la venta')
+espera((await cambiarPub({ sumar: 500 })).status === 400 && (await cambiarPub({ sumar: 1.5 })).status === 400 && (await cambiarPub({ sumar: 199 })).status === 409, 'ni cantidades absurdas')
+espera((await cambiarPub({ sumar: 1 }, { 'x-vendedor-token': otraCasera.token })).status === 404 && (await cambiarPub({ sumar: 1 }, {})).status === 401, 'otro negocio no puede cambiarla, ni alguien sin entrar')
+espera(((await cambiarPub({ aLaVenta: false })).cuerpo as Cambiada).estado === 'quitada' && !(await enLista(tarta)), 'en pausa no se ve en la tienda')
+espera((await enPanel(k9.id)).estado === 'activa', 'y el pedido que ya tenía sigue en pie')
+espera(((await cambiarPub({ aLaVenta: true })).cuerpo as Cambiada).disponibles === 2 && (await enLista(tarta)), 'al activarla sigue con los que le quedaban')
+await api('DELETE', `/reservas/${k9.id}`, undefined, de(k9.id))
+
 console.log('16. pagó y no vino a recoger')
 const v7 = async () => (await cuentaDe('v7'))!
 const v7Pedidos = async () => (await cuentaDe('v7'))?.pedidos ?? []
@@ -676,6 +693,7 @@ const k2 = (await pedir(sopa, 'efectivo')).id
 const antesK = await v7()
 espera(antesK.porEntregar >= 1 && !antesK.pedidos.includes(k1), 'mientras puede venir, todavía no se le debe')
 irA('12:00', 16)
+espera((await api('PATCH', `/publicaciones/${sopa}`, { aLaVenta: true }, vend)).status === 409 && (await api('PATCH', `/publicaciones/${sopa}`, { sumar: 1 }, vend)).status === 409, 'pasada su hora ya no se le cambia nada')
 espera((await verReserva(k1)).estado === 'sin_recoger' && (await enPanel(k1)).estado === 'sin_recoger', 'al terminar el horario los dos lo ven sin recoger')
 const trasK = await v7()
 espera(trasK.pedidos.includes(k1) && trasK.ventasQr === antesK.ventasQr + 14 && trasK.sinRecoger >= 1, 'a la casera se le paga igual')

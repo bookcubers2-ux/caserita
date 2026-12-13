@@ -4,6 +4,7 @@ import type {
   BolsaConVendedor,
   MetodoPago,
   MiCuenta,
+  CambioPublicacion,
   NuevaPublicacion,
   Publicacion,
   ReservaConBolsa,
@@ -60,7 +61,7 @@ interface Store {
   /** Lo que el negocio publicó hoy. */
   publicaciones: Publicacion[]
   publicar: (datos: NuevaPublicacion) => Promise<Publicacion>
-  quitarPublicacion: (id: string) => Promise<void>
+  cambiarPublicacion: (id: string, cambio: CambioPublicacion) => Promise<Publicacion>
   pedidosVendedor: ReservaConBolsa[]
   /** false hasta que llegan sus pedidos por primera vez. */
   panelListo: boolean
@@ -88,6 +89,9 @@ const USUARIO_VACIO: Usuario = {
 
 const mensajeDe = (e: unknown, si = 'Algo salió mal. Intenta de nuevo') => (e instanceof api.ErrorApi ? e.message : si)
 
+/** Cambia cuando entra un pedido o uno cambia de estado. */
+const huellaDe = (pedidos: ReservaConBolsa[]) => pedidos.map((r) => `${r.id}:${r.estado}`).join()
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [copia] = useState(() => leer<Copia | null>(CLAVE_COPIA, null))
   const [bolsas, setBolsas] = useState<BolsaConVendedor[]>(() => abiertas(copia?.bolsas ?? []))
@@ -110,6 +114,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const pagosLeidos = useRef(false)
   const cargas = useRef({ empezadas: 0, mostrada: 0 })
   const temporizadorToast = useRef<number | undefined>(undefined)
+  /** Los pedidos con los que se cargó el panel por última vez. */
+  const pedidosLeidos = useRef('')
 
   const mostrarToast = useCallback((m: string) => {
     setToast(m)
@@ -142,6 +148,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const [p, ped, cuenta] = await Promise.all([api.getPublicaciones(), api.getPedidosVendedor(), api.getMiCuenta()])
       setPublicaciones(p)
       setPedidosVendedor(ped)
+      pedidosLeidos.current = huellaDe(ped)
       setMiCuenta(cuenta)
       setPanelListo(true)
     } catch (e) {
@@ -232,12 +239,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const cargarPedidosVendedor = useCallback(async () => {
     if (!sesion) return
     try {
-      setPedidosVendedor(await api.getPedidosVendedor())
+      const ped = await api.getPedidosVendedor()
+      setPedidosVendedor(ped)
+      // Un pedido nuevo o cancelado también cambia cuántos quedan y la cuenta.
+      if (huellaDe(ped) !== pedidosLeidos.current) await cargarNegocio()
     } catch (e) {
       // Si fue la señal, se reintenta en el siguiente sondeo.
       salirSiVencio(e)
     }
-  }, [sesion, salirSiVencio])
+  }, [sesion, cargarNegocio, salirSiVencio])
 
   const acciones = useMemo(
     () => ({
@@ -255,7 +265,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await hacer(() => api.actualizarUsuario(d))
       },
       publicar: (datos: NuevaPublicacion) => hacer(() => api.crearPublicacion(datos)),
-      quitarPublicacion: (id: string) => hacer(() => api.quitarPublicacion(id)),
+      cambiarPublicacion: (id: string, cambio: CambioPublicacion) => hacer(() => api.cambiarPublicacion(id, cambio)),
       entregarPedido: (id: string, enEfectivo?: boolean) => hacer(() => api.entregarPedido(id, enEfectivo)),
       rechazarPedido: (id: string) => hacer(() => api.rechazarPedido(id)),
     }),
