@@ -42,8 +42,9 @@ function Tarjeta({ bolsa, km, aproximada, ahora, activa, className = '' }: { bol
             <span className="truncate">{falta ?? cuandoRecoge(bolsa, ahora)}</span>
           </p>
         </div>
-        <p className="flex items-baseline gap-2">
-          <span className="text-lg font-extrabold text-brand">Bs {bolsa.precioNuevo}</span>
+        {/* En celulares de 360 px no entra todo en una línea: el precio nunca se parte y «quedan» baja. */}
+        <p className="flex flex-wrap items-baseline gap-x-2">
+          <span className="whitespace-nowrap text-lg font-extrabold text-brand">Bs {bolsa.precioNuevo}</span>
           <PrecioAntes bolsa={bolsa} className="text-sm" />
           <span className="ml-auto shrink-0 text-xs font-semibold text-muted-foreground">{textoQuedan(bolsa)}</span>
         </p>

@@ -24,7 +24,7 @@ export default function Logotipo({
     <span
       role="img"
       aria-label="Caserita"
-      className="inline-block font-extrabold tracking-[-0.02em]"
+      className="inline-block whitespace-nowrap font-extrabold tracking-[-0.02em]"
     >
       caser
       <span className="relative inline-block not-italic">

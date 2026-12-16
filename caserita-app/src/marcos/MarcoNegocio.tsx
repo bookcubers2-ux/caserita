@@ -45,7 +45,7 @@ export function MarcoNegocios() {
   return (
     <>
       <Barra>
-        <Enlace to="/" className="tap flex h-11 items-center rounded-full px-3 text-sm font-semibold underline underline-offset-4">
+        <Enlace to="/" className="tap flex h-11 items-center whitespace-nowrap rounded-full px-2 text-sm font-semibold underline underline-offset-4">
           Ir a comprar
         </Enlace>
       </Barra>
@@ -108,7 +108,7 @@ export default function MarcoPanel() {
     return (
       <>
         <Barra>
-          <Enlace to="/" className="tap flex h-11 items-center rounded-full px-3 text-sm font-semibold underline underline-offset-4">
+          <Enlace to="/" className="tap flex h-11 items-center whitespace-nowrap rounded-full px-2 text-sm font-semibold underline underline-offset-4">
             Ir a comprar
           </Enlace>
         </Barra>

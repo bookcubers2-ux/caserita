@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "shop.caserita.app",
+      "sha256_cert_fingerprints": [
+        "90:0E:4E:5F:00:F3:6B:63:14:2E:EB:8D:02:45:83:7B:75:E0:85:6B:93:77:09:23:EC:92:00:BC:81:48:C2:3C"
+      ]
+    }
+  }
+]

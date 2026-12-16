@@ -1,0 +1,15 @@
+# Lo que Gradle arma solo: no va al repo
+.gradle/
+build/
+app/build/
+local.properties
+
+# Paquetes firmados: se suben a Google Play, no a GitHub
+*.aab
+*.apk
+*.idsig
+
+# La llave de subida vive FUERA del repo (Documents/OYW/CASERITA-ANDROID-LLAVE). Por si acaso:
+*.jks
+*.keystore
+CLAVE*.txt
