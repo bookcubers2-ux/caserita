@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Camera, ChevronRight, Clock, MessageCircle, Plus, Receipt, RotateCcw, Tag } from 'lucide-react'
+import { Camera, ChevronRight, Clock, MessageCircle, Pencil, Plus, Receipt, RotateCcw, Tag } from 'lucide-react'
 import type { Publicacion } from '../../types'
 import { WHATSAPP_CASERITA } from '../../data/contacto'
 import { PLANTILLA_POR_CATEGORIA } from '../../data/seed'
@@ -14,7 +14,7 @@ import { useTitulo } from '../../lib/useTitulo'
 import Foto from '../../components/Foto'
 import Hoja from '../../components/Hoja'
 import { Button, Enlace, EnlaceExterno, GhostButton, LinkButton, PrecioAntes, Skeleton } from '../../components/ui'
-import { CasilleroPrecio, Contador, ElegirHora, LoQueRecibes } from './partes'
+import { AvisoPaquete, CasilleroPrecio, Contador, ElegirHora, LoQueRecibes, type Horas } from './partes'
 
 const fotoDe = (p: Publicacion) => p.imagen || PLANTILLA_POR_CATEGORIA[p.categoria].imagen
 const nombreDe = (p: Publicacion) => p.titulo || PLANTILLA_POR_CATEGORIA[p.categoria].titulo
@@ -87,7 +87,7 @@ function Interruptor({ p }: { p: Publicacion }) {
   )
 }
 
-function Producto({ p }: { p: Publicacion }) {
+function Producto({ p, onEditar }: { p: Publicacion; onEditar: () => void }) {
   const enPausa = p.estado === 'quitada'
   const agotado = p.estado === 'agotada'
   return (
@@ -100,9 +100,16 @@ function Producto({ p }: { p: Publicacion }) {
             <span className="text-lg font-extrabold text-brand">Bs {p.precio}</span>
             <PrecioAntes bolsa={{ precioViejo: p.precioNormal ?? p.precio, precioNuevo: p.precio }} className="text-sm" />
           </p>
-          <p className="flex items-center gap-1 text-sm text-muted-foreground">
+          <p className="flex items-center gap-1 text-sm font-semibold text-ink">
             <Clock className="size-4 shrink-0" aria-hidden /> Hasta las {p.horario.split('-')[1]}
           </p>
+          <button
+            type="button"
+            onClick={onEditar}
+            className="tap -ml-1 mt-1 inline-flex min-h-10 items-center gap-1.5 rounded-full px-1 text-sm font-bold text-brand-dark underline underline-offset-4"
+          >
+            <Pencil className="size-4" aria-hidden /> Cambiar precio u hora
+          </button>
         </div>
         <Interruptor p={p} />
       </div>
@@ -120,6 +127,90 @@ function Producto({ p }: { p: Publicacion }) {
         )}
       </div>
     </li>
+  )
+}
+
+const horasDe = (horario: string): Horas => {
+  const [inicio, fin] = horario.split('-')
+  return { inicio, fin }
+}
+
+/** Corregir el precio o la hora de algo que ya está a la venta. Los pedidos hechos guardan su precio. */
+function EditarProducto({ p, conPedidos, onCerrar }: { p: Publicacion; conPedidos: boolean; onCerrar: () => void }) {
+  const { cambiarPublicacion, mostrarToast } = useStore()
+  const [antes, setAntes] = useState(p.precioNormal ? String(p.precioNormal) : '')
+  const [hoy, setHoy] = useState(String(p.precio))
+  const [horas, setHoras] = useState(() => horasDe(p.horario))
+  const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const precio = Number(hoy)
+  const precioNormal = antes ? Number(antes) : undefined
+  const horario = `${horas.inicio}-${horas.fin}`
+  const cambiaHora = horario !== p.horario
+
+  const queFalta = () => {
+    if (!precioValido(precio)) return `${ERROR_PRECIO}.`
+    if (precioNormal !== undefined && !precioNormalValido(precioNormal, precio)) return `${ERROR_PRECIO_NORMAL}.`
+    return !cambiaHora || leerHorario(horario) ? '' : `${ERROR_HORARIO}.`
+  }
+
+  const guardar = async (cerrar: () => void) => {
+    const falta = queFalta()
+    setError(falta)
+    if (falta) return
+    setEnviando(true)
+    try {
+      await cambiarPublicacion(p.id, { precio, precioNormal: precioNormal ?? null, horario: cambiaHora ? horario : undefined })
+    } catch (e) {
+      setError(e instanceof ErrorApi ? e.message : 'No se pudo guardar. Inténtalo de nuevo.')
+      setEnviando(false)
+      return
+    }
+    mostrarToast('Cambios guardados')
+    cerrar()
+  }
+
+  return (
+    <Hoja titulo="Cambiar precio u hora" onCerrar={onCerrar}>
+      {(cerrar) => (
+        <div className="space-y-6">
+          <div className="flex items-center gap-3">
+            <Foto src={fotoDe(p)} alt="" className="size-16 shrink-0 rounded-2xl object-cover" />
+            <p className="min-w-0 flex-1 text-base font-bold text-ink">{nombreDe(p)}</p>
+          </div>
+          <div className="space-y-2">
+            <p className="text-base font-bold text-ink">
+              Precio normal <span className="font-normal text-muted-foreground">(sale tachado; puedes dejarlo vacío)</span>
+            </p>
+            <CasilleroPrecio etiqueta="Precio normal" valor={antes} onCambiar={setAntes} ejemplo="40" />
+          </div>
+          <div className="space-y-2">
+            <p className="text-base font-bold text-ink">Precio de hoy</p>
+            <CasilleroPrecio etiqueta="Precio de hoy" valor={hoy} onCambiar={setHoy} ejemplo="20" destacado />
+            <AvisoPaquete precio={precio} />
+            {p.vendidas > 0 && <p className="text-sm text-muted-foreground">Los pedidos que ya te hicieron se quedan con su precio.</p>}
+          </div>
+          <div className="space-y-3">
+            <p className="text-base font-bold text-ink">¿Hasta qué hora lo recogen?</p>
+            {conPedidos ? (
+              <p className="rounded-2xl bg-surface p-4 text-sm text-muted-foreground">
+                Ya tienes pedidos por entregar con esta hora, así que queda hasta las <b className="text-ink">{horas.fin}</b>. Así no confundes a tus clientes.
+              </p>
+            ) : (
+              <ElegirHora horas={horas} onCambiar={setHoras} />
+            )}
+          </div>
+          {error && (
+            <p role="alert" className="rounded-2xl bg-ambar-soft p-3 text-center text-sm font-bold text-ambar-ink">
+              {error}
+            </p>
+          )}
+          <Button full disabled={enviando} onClick={() => void guardar(cerrar)} className="min-h-14 text-lg">
+            {enviando ? 'Guardando…' : 'Guardar cambios'}
+          </Button>
+        </div>
+      )}
+    </Hoja>
   )
 }
 
@@ -178,6 +269,7 @@ function VolverAVender({ p, onCerrar }: { p: Publicacion; onCerrar: () => void }
               Precio de hoy {p.precioNormal && <span className="font-normal text-muted-foreground">(normal: Bs {p.precioNormal})</span>}
             </p>
             <CasilleroPrecio etiqueta="Precio de hoy" valor={hoy} onCambiar={setHoy} ejemplo="20" destacado />
+            <AvisoPaquete precio={precio} />
           </div>
           <div className="space-y-3">
             <p className="text-base font-bold text-ink">¿Hasta qué hora lo recogen?</p>
@@ -218,6 +310,7 @@ export default function Productos() {
   const { sesion, publicaciones, pedidosVendedor, panelListo } = useStore()
   const [deAntes, setDeAntes] = useState<Publicacion[]>([])
   const [repetir, setRepetir] = useState<Publicacion | null>(null)
+  const [editando, setEditando] = useState<Publicacion | null>(null)
 
   useTitulo('Mis productos · Caserita para negocios', 'Lo que tienes a la venta hoy: agrega un producto, cambia cuántos te quedan o ponlo en pausa.')
 
@@ -289,7 +382,7 @@ export default function Productos() {
           <h2 className="text-lg font-extrabold text-ink">Hoy a la venta</h2>
           <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {deHoy.map((p) => (
-              <Producto key={p.id} p={p} />
+              <Producto key={p.id} p={p} onEditar={() => setEditando(p)} />
             ))}
           </ul>
         </section>
@@ -332,6 +425,14 @@ export default function Productos() {
       )}
 
       {repetir && <VolverAVender key={repetir.id} p={repetir} onCerrar={() => setRepetir(null)} />}
+      {editando && (
+        <EditarProducto
+          key={editando.id}
+          p={editando}
+          conPedidos={pedidosVendedor.some((r) => r.bolsaId === editando.id && r.estado === 'activa')}
+          onCerrar={() => setEditando(null)}
+        />
+      )}
     </div>
   )
 }

@@ -9,10 +9,10 @@ export const agotado = (b: Producto) => b.disponibles <= 0
 /** Ya no se puede reservar: terminó su horario o el negocio lo quitó. */
 export const cerrado = (b: Producto, ahora = Date.now()) => !b.enVenta || b.cierraEn <= ahora
 
-/** Cuántos quedan, dicho corto. */
+/** Cuántos quedan, dicho corto. Sin "quedan": esa palabra ya la usa el tiempo que falta. */
 export function textoQuedan(b: Producto): string {
   if (agotado(b)) return 'Agotado por hoy'
-  return b.disponibles === 1 ? 'Queda 1' : `Quedan ${b.disponibles}`
+  return b.disponibles === 1 ? '1 disponible' : `${b.disponibles} disponibles`
 }
 
 /** Cuándo se recoge: "Recoge ahora, hasta las 19:00" o "Recoge hoy 18:00–19:00". */
@@ -27,10 +27,10 @@ export function cuandoRecoge(b: Producto, ahora = Date.now()): string {
   return texto.charAt(0).toUpperCase() + texto.slice(1)
 }
 
-/** Cuando falta menos de una hora para que cierre: "Quedan 40 min". */
+/** Cuando falta menos de una hora para que cierre: "Hasta las 15:30 · faltan 40 min". */
 export function apuro(b: Producto, ahora = Date.now()): string | null {
   const minutos = minutosParaCerrar(b.cierraEn, ahora)
-  return minutos > 0 && minutos < 60 && yaAbrio(b, ahora) ? `${minutos === 1 ? 'Queda' : 'Quedan'} ${minutos} min` : null
+  return minutos > 0 && minutos < 60 && yaAbrio(b, ahora) ? `Hasta las ${b.recojoFin} · ${minutos === 1 ? 'falta 1 min' : `faltan ${minutos} min`}` : null
 }
 
 /** Por qué confiar en este negocio, con lo que de verdad se sabe de él. */

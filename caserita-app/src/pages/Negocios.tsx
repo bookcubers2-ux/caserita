@@ -1,17 +1,16 @@
-import { BellRing, Camera, HandCoins, MessageCircle, Play } from 'lucide-react'
+import { BellRing, Camera, HandCoins, MessageCircle } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { COMISION_PCT } from '../data/precios'
 import { enlaceWhatsApp } from '../lib/celular'
 import { bs } from '../lib/texto'
 import { useTitulo } from '../lib/useTitulo'
-import { modoDemo } from '../services/api'
 import { useStore } from '../store'
 import { EnlaceExterno, LinkButton } from '../components/ui'
 
 const PASOS = [
   { Icono: Camera, titulo: 'Publicas en un minuto', texto: 'Le sacas una foto, pones el precio de hoy, cuántos te quedan y hasta qué hora se recoge.' },
-  { Icono: BellRing, titulo: 'Te llega el pedido', texto: 'Suena en tu celular con el nombre del vecino y un código de cuatro números.' },
-  { Icono: HandCoins, titulo: 'Entregas y cobras', texto: 'El vecino pasa por tu local, te dice su código y se lleva su comida.' },
+  { Icono: BellRing, titulo: 'Te llega el pedido', texto: 'Lo ves en tu panel con el nombre del cliente y un código de cuatro números. Con el panel abierto, suena; si no, te escribimos por WhatsApp.' },
+  { Icono: HandCoins, titulo: 'Entregas y cobras', texto: 'El cliente pasa por tu local, te dice su código y se lleva su comida.' },
 ]
 
 const PARA_QUIEN = ['Panaderías y pastelerías', 'Restaurantes y buffets', 'Cafeterías', 'Pollerías y rotiserías', 'Pensiones', 'Puestos y carritos']
@@ -89,8 +88,8 @@ export default function Negocios() {
         <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-5 shadow-suave">
           {[
             ['Solo comida de hoy', 'Lo que publicas se vende hasta tu hora de recojo y no pasa a mañana.'],
-            ['Guardas lo reservado', 'Si el vecino ya pagó con QR y no viene, esa venta se te paga igual.'],
-            ['Si ya no lo tienes, avisas', 'Tocas «No lo tengo» y al vecino se le devuelve su dinero.'],
+            ['Guardas lo reservado', 'Si el cliente ya pagó con QR y no viene, esa venta se te paga igual.'],
+            ['Si ya no lo tienes, avisas', 'Tocas «No lo tengo» y al cliente se le devuelve su dinero.'],
           ].map(([que, texto]) => (
             <li key={que} className="py-4">
               <b className="block text-base text-ink">{que}</b>
@@ -99,23 +98,6 @@ export default function Negocios() {
           ))}
         </ul>
         <LinkButton to="/negocios/reglas">Leer todas las reglas para negocios</LinkButton>
-      </section>
-
-      <section className="space-y-3 rounded-3xl border border-border bg-card p-6 shadow-suave">
-        <h2 className="text-xl font-extrabold text-ink">Pruébalo sin compromiso</h2>
-        <p className="text-base text-muted-foreground">
-          Mira cómo se ve tu panel con un negocio de ejemplo: publica algo, recibe un pedido y entrégalo. Nada de lo que hagas ahí es de verdad.
-        </p>
-        {modoDemo ? (
-          <LinkButton to="/vendedor">
-            <Play className="size-5" aria-hidden /> Abrir el panel de ejemplo
-          </LinkButton>
-        ) : (
-          // Enlace normal: la demostración arranca la app de nuevo, con sus datos de ejemplo.
-          <a href="/demo?ir=/vendedor" className="tap inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-border bg-card px-5 py-3 text-base font-semibold text-ink hover:bg-brand-soft">
-            <Play className="size-5" aria-hidden /> Ver la demostración
-          </a>
-        )}
       </section>
 
       <div className="sm:max-w-md">{escribir}</div>

@@ -540,9 +540,13 @@ espera(((await entregar(f7.id)).cuerpo as { error?: string }).error?.includes('D
 
 const f8 = await conQr()
 const recoger = (id: string) => api('PATCH', `/reservas/${id}/recogida`, undefined, de(id))
-espera((await recoger(f8)).status === 409, 'el vecino no puede darlo por recogido sin pagar')
+espera((await recoger(f8)).status === 409, 'el vecino no puede darlo por recogido')
 remoto(f8).status = 'completed'
-espera((await recoger(f8)).status === 200 && (await enPanel(f8)).estadoPago === 'pagado', 'y si acaba de pagar, sí')
+espera((await recoger(f8)).status === 409 && (await enPanel(f8)).estado === 'activa', 'ni aunque ya haya pagado: solo el negocio marca la entrega')
+espera((await entregar(f8, false)).status === 200 && (await enPanel(f8)).estadoPago === 'pagado', 'el negocio sí lo entrega, y el pago entra')
+const f9 = (await pedir(amplia.id, 'efectivo')).id
+espera((await recoger(f9)).status === 409 && (await enPanel(f9)).estadoPago === 'pendiente', 'en efectivo el vecino no lo cierra ni le deja una deuda al negocio')
+await api('DELETE', `/reservas/${f9}`, undefined, de(f9))
 
 console.log('14. un pedido con QR que no se paga vuelve a la venta a los 15 minutos')
 const publicar = async (horario: string, extra: Record<string, unknown> = {}, quien = vend) =>
@@ -655,7 +659,7 @@ espera((await enLista(trasnoche)) && (await misPublicaciones()).some((x) => x.id
 irA('10:00', 16)
 espera(!(await enLista(trasnoche)) && (await misPublicaciones()).length === 0, 'al día siguiente no queda nada de ayer')
 const deAntes = (await api('GET', '/publicaciones/anteriores', undefined, vend)).cuerpo as Publicada[]
-espera(deAntes.filter((x) => x.titulo === 'De prueba').length === 1 && deAntes.length <= 6, 'pero puede volver a publicar lo mismo sin escribirlo')
+espera(deAntes.filter((x) => x.titulo === 'De prueba').length === 1 && deAntes.length <= 40, 'pero puede volver a publicar lo mismo sin escribirlo')
 
 const almuerzo = (await publicar('11:00-15:00')).id
 const j1 = await pedir(almuerzo, 'efectivo')
@@ -680,7 +684,18 @@ espera((await cambiarPub({ sumar: 1 }, { 'x-vendedor-token': otraCasera.token })
 espera(((await cambiarPub({ aLaVenta: false })).cuerpo as Cambiada).estado === 'quitada' && !(await enLista(tarta)), 'en pausa no se ve en la tienda')
 espera((await enPanel(k9.id)).estado === 'activa', 'y el pedido que ya tenía sigue en pie')
 espera(((await cambiarPub({ aLaVenta: true })).cuerpo as Cambiada).disponibles === 2 && (await enLista(tarta)), 'al activarla sigue con los que le quedaban')
+type ConPrecio = Cambiada & { precio: number; precioNormal?: number; horario: string }
+const barata = (await cambiarPub({ precio: 10, precioNormal: 25 })).cuerpo as ConPrecio
+espera(barata.precio === 10 && barata.precioNormal === 25, 'se le cambia el precio y el precio de antes')
+espera(((await verReserva(k9.id)) as Reserva & { total: number }).total === 14, 'el pedido que ya tenía guarda su precio')
+espera(((await cambiarPub({ precio: 12, precioNormal: null })).cuerpo as ConPrecio).precioNormal === undefined, 'se puede quitar el precio tachado')
+espera((await cambiarPub({ precio: 5 })).status === 400 && (await cambiarPub({ precio: 12, precioNormal: 11 })).status === 400, 'con las mismas reglas de precio que al publicar')
+const conPedido = await cambiarPub({ horario: '11:00-16:00' })
+espera(conPedido.status === 409 && error(conPedido).includes('Ya tienes pedidos'), 'con pedidos por entregar la hora no cambia')
 await api('DELETE', `/reservas/${k9.id}`, undefined, de(k9.id))
+const masTarde = (await cambiarPub({ horario: '11:00-16:00' })).cuerpo as ConPrecio
+espera(masTarde.horario === '11:00-16:00', 'sin pedidos, la hora sí cambia')
+espera((await cambiarPub({ horario: '16:00-11:00' })).status === 400, 'ni a una hora imposible')
 
 console.log('16. pagó y no vino a recoger')
 const v7 = async () => (await cuentaDe('v7'))!

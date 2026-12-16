@@ -12,7 +12,7 @@ import { useIr } from '../../lib/navegar'
 import { useTitulo } from '../../lib/useTitulo'
 import Foto from '../../components/Foto'
 import { Button, Chip, Descuento, GhostButton, PrecioAntes } from '../../components/ui'
-import { CasilleroPrecio, Contador, ElegirHora, LoQueRecibes } from './partes'
+import { AvisoPaquete, CasilleroPrecio, Contador, ElegirHora, LoQueRecibes } from './partes'
 
 const PASOS = ['Foto', 'Qué es', 'Precio', 'Cuántos', 'Revisar']
 
@@ -21,9 +21,9 @@ const FRASES = ['Una porción', 'Dos porciones', 'Hecho hoy', 'Para llevar', 'Pa
 
 /** Cuánto bajar el precio, con su nombre. La mitad es lo que se propone. */
 const REBAJAS = [
+  { nombre: '30 % menos', parte: 0.7 },
   { nombre: '40 % menos', parte: 0.6 },
   { nombre: 'La mitad', parte: 0.5 },
-  { nombre: '60 % menos', parte: 0.4 },
 ]
 
 const rebajado = (normal: number, parte: number) => Math.min(PRECIO_MAX, Math.max(PRECIO_MIN, Math.round(normal * parte)))
@@ -289,7 +289,7 @@ export default function Nuevo() {
             </label>
             <fieldset>
               <legend className="text-base font-bold text-ink">Tipo de comida</legend>
-              <div className="mt-3 grid grid-cols-5 gap-1">
+              <div className="mt-3 grid grid-cols-4 gap-x-1 gap-y-3">
                 {CATEGORIAS.map((c) => (
                   <button key={c} type="button" aria-pressed={categoria === c} onClick={() => setCategoria(c)} className="tap flex flex-col items-center gap-1.5">
                     <Foto
@@ -337,6 +337,7 @@ export default function Nuevo() {
             <div className="space-y-3">
               <p className="text-base font-bold text-ink">Precio de hoy</p>
               <CasilleroPrecio etiqueta="Precio de hoy" valor={hoy} onCambiar={cambiarHoy} ejemplo="20" destacado />
+              <AvisoPaquete precio={precio} />
               {precioNormal !== undefined && precioNormal > PRECIO_MIN && (
                 <div className="flex flex-wrap gap-2">
                   {REBAJAS.map(({ nombre, parte }) => {
@@ -383,7 +384,7 @@ export default function Nuevo() {
                 <Foto src={imagen} alt="" className="aspect-[16/10] w-full object-cover" />
                 <Descuento bolsa={precios} className="absolute left-3 top-3" />
                 <span className="absolute bottom-3 left-3 rounded-full bg-card/95 px-2.5 py-1 text-xs font-bold text-ink">
-                  {cantidad === 1 ? 'Queda 1' : `Quedan ${cantidad}`}
+                  {cantidad === 1 ? '1 disponible' : `${cantidad} disponibles`}
                 </span>
               </div>
               <div className="space-y-1 p-4">

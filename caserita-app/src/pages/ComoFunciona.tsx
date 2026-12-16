@@ -14,7 +14,7 @@ const PREGUNTAS = [
   ['¿Por qué es más barato?', 'Porque es comida del día que el negocio no alcanzó a vender. Prefiere venderla con descuento antes que botarla.'],
   ['¿La comida está buena?', 'Es comida de hoy. Solo se publica lo que está en buen estado, y cada negocio responde por lo suyo. Si algo no está bien, escríbenos.'],
   ['¿Me la traen a mi casa?', 'No. La recoges tú en el negocio: por eso te mostramos primero lo que tienes cerca.'],
-  ['¿Y si no puedo ir?', 'Cancela antes de la hora de recojo y la comida vuelve a la venta. Si ya pagaste con QR y no vas, el dinero no se devuelve.'],
+  ['¿Y si no puedo ir?', 'Cancela tu pedido en la app lo antes posible, así la comida vuelve a la venta. Puedes hacerlo hasta que termine el horario de recojo. Si ya pagaste con QR, ya no se puede cancelar y el dinero no se devuelve.'],
   ['¿Y si llego y no tienen mi pedido?', 'Te devolvemos todo lo que pagaste.'],
 ]
 

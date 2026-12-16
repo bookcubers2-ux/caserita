@@ -1,4 +1,4 @@
-export type Categoria = 'Pan del día' | 'Almuerzo' | 'Repostería' | 'Frutas' | 'Cena'
+export type Categoria = 'Pan del día' | 'Almuerzo' | 'Repostería' | 'Frutas' | 'Cena' | 'Comida rápida' | 'Desayuno' | 'Comida oriental'
 
 export type MetodoPago = 'efectivo' | 'qr'
 
@@ -45,7 +45,7 @@ export interface BolsaConVendedor extends Bolsa {
 /**
  * Vida de un pedido:
  * activa      = reservado, todavía no lo recogió
- * entregada   = la casera (o el vecino) marcó que ya se entregó
+ * entregada   = el negocio marcó que ya lo entregó (solo él puede)
  * cancelada   = lo canceló el vecino, la casera ("no lo tengo") o el equipo
  * vencida     = eligió QR y no pagó a tiempo: la comida volvió a la venta
  * sin_recoger = terminó el recojo y nadie vino; si al final viene, todavía se puede entregar
@@ -135,11 +135,16 @@ export interface Publicacion {
 
 export type NuevaPublicacion = Omit<Publicacion, 'id' | 'vendidas' | 'disponibles' | 'estado'>
 
-/** Lo que el negocio cambia de algo que ya publicó: cuántos le quedan, o pausarlo y volver a activarlo. */
+/** Lo que el negocio cambia de algo que ya publicó: cuántos le quedan, el precio, la hora, o pausarlo. */
 export interface CambioPublicacion {
   /** Cuántos más (o menos, en negativo). Se suma en el servidor para no pisar un pedido que entró mientras tanto. */
   sumar?: number
   aLaVenta?: boolean
+  /** Precio de hoy. Va siempre junto con `precioNormal`: null = sin precio tachado. */
+  precio?: number
+  precioNormal?: number | null
+  /** "HH:MM-HH:MM". Solo se puede cambiar si no hay pedidos por entregar. */
+  horario?: string
 }
 
 export interface Usuario {

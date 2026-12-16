@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, CircleHelp, Download, Heart, ListChecks, MapPin, Phone, ScrollText, Share2, Store, UserRound } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
+import { cambiarDemo, enDemo } from '../lib/almacen'
 import { enlaceWhatsApp } from '../lib/celular'
 import { compartir } from '../lib/compartir'
 import { alternarFavorito, useFavoritos } from '../lib/favoritos'
@@ -188,6 +189,17 @@ export default function Perfil() {
             </span>
             <ChevronRight className="size-5 shrink-0" aria-hidden />
           </Enlace>
+
+          {/* La demostración solo se abre con su enlace y ya no tiene franja: esta es su salida. */}
+          {enDemo && (
+            <button
+              type="button"
+              onClick={() => cambiarDemo(false)}
+              className="tap mx-auto block min-h-11 px-3 text-sm font-semibold text-muted-foreground underline underline-offset-4"
+            >
+              Salir de la demostración
+            </button>
+          )}
 
           <div className="pt-2 text-center">
             <Logotipo conSimbolo className="text-xl text-brand" />

@@ -13,7 +13,7 @@ const SI_COMPRAS: Regla[] = [
   ['Recoges tú', `No hay envío: vas al negocio dentro del horario y dices tu código. Puedes llevar hasta ${MAX_POR_PEDIDO} de lo mismo en un pedido.`],
   ['Si eliges efectivo', 'No pagas nada al reservar. Pagas cuando recoges.'],
   ['Si eliges QR', `Tienes ${MINUTOS_PARA_PAGAR} minutos para pagar. Si no pagas, el pedido se cancela solo y la comida vuelve a la venta.`],
-  ['Si no puedes ir', 'Cancela antes de la hora de recojo, así otro vecino aprovecha la comida. Un pedido que ya pagaste no se puede cancelar.'],
+  ['Si no puedes ir', 'Cancela en la app lo antes posible, así otra persona aprovecha la comida. Puedes hacerlo hasta que termine el horario de recojo. Un pedido que ya pagaste no se puede cancelar.'],
   ['Si pagaste y no vas', 'El dinero no se devuelve: el negocio te guardó la comida y ya no pudo venderla.'],
   ['Si el negocio no tiene tu pedido', 'Te devolvemos todo. Te escribimos por WhatsApp para pedirte tu QR.'],
 ]
@@ -25,11 +25,11 @@ const TUS_DATOS: Regla[] = [
 
 const SI_VENDES: Regla[] = [
   ['Publica solo lo de hoy', 'Comida del día y en buen estado, con la hora en la que de verdad vas a estar atendiendo.'],
-  ['Guarda lo reservado', 'Hasta que termine tu hora de recojo. Si el vecino ya pagó con QR y no viene, esa venta se te paga igual.'],
-  ['Si ya no lo tienes', 'Toca «No lo tengo» en ese pedido. Al vecino se le devuelve todo y esa venta no se te paga.'],
+  ['Guarda lo reservado', 'Hasta que termine tu hora de recojo. Si el cliente ya pagó con QR y no viene, esa venta se te paga igual.'],
+  ['Si ya no lo tienes', 'Toca «No lo tengo» en ese pedido. Al cliente se le devuelve todo y esa venta no se te paga.'],
   ['Cuánto recibes', `De cada venta, el ${100 - COMISION_PCT} % es tuyo y el ${COMISION_PCT} % es de Caserita. Publicar no cuesta nada, y lo que no se vende no se cobra ni se paga.`],
-  ['Cómo se te paga', 'Lo que los vecinos pagaron con QR lo recibe Caserita y te lo transfiere, ya descontada la comisión. De lo que cobraste en efectivo, le pasas a Caserita su parte.'],
-  ['Los datos del vecino', 'Ves su nombre y su celular solo para entregarle el pedido. No los uses para otra cosa.'],
+  ['Cómo se te paga', 'Lo que los clientes pagaron con QR lo recibe Caserita y te lo transfiere, ya descontada la comisión. De lo que cobraste en efectivo, le pasas a Caserita su parte.'],
+  ['Los datos del cliente', 'Ves su nombre y su celular solo para entregarle el pedido. No los uses para otra cosa.'],
 ]
 
 function Lista({ titulo, reglas }: { titulo: string; reglas: Regla[] }) {

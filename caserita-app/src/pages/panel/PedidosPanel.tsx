@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Banknote, Check, Loader, PackageCheck, Phone, QrCode, Star, X } from 'lucide-react'
 import type { ReservaConBolsa } from '../../types'
 import { ErrorApi } from '../../services/api'
@@ -25,7 +25,16 @@ const QUIEN_CANCELO = {
   caserita: 'Lo canceló el equipo de Caserita',
 }
 
-type Entregar = (r: ReservaConBolsa, enEfectivo?: boolean) => Promise<void>
+type Entregar = (r: ReservaConBolsa, enEfectivo?: boolean) => void
+
+/** Segundos para arrepentirse de un "Entregado" antes de que se anote. */
+const DESHACER_S = 10
+
+/** Un "Entregado" que todavía se puede deshacer. */
+interface PorAnotar {
+  segundos: number
+  enEfectivo?: boolean
+}
 
 /**
  * Qué pasa si dice que no lo tiene. Cerrado el recojo se pregunta distinto: si el vecino no vino
@@ -42,31 +51,33 @@ function preguntaNoTengo(r: ReservaConBolsa): string {
 function Pedido({
   r,
   aviso,
+  porAnotar,
   onEntregar,
+  onDeshacer,
   onNoTengo,
 }: {
   r: ReservaConBolsa
   aviso?: string
+  porAnotar?: PorAnotar
   onEntregar: Entregar
+  onDeshacer: (r: ReservaConBolsa) => void
   onNoTengo: (r: ReservaConBolsa) => Promise<void>
 }) {
   const [preguntando, setPreguntando] = useState<'pago' | 'no-tengo' | null>(null)
-  const [enviando, setEnviando] = useState(false)
   const noVino = r.estado === 'sin_recoger'
-  const abierto = r.estado === 'activa' || noVino
+  const abierto = (r.estado === 'activa' || noVino) && !porAnotar
   // El banco no confirmó este QR: solo ella sabe si al final le pagaron en efectivo.
   const sinConfirmar = r.metodoPago === 'qr' && r.estadoPago !== 'pagado'
   const pago = sinConfirmar && r.estadoPago === 'pendiente' ? FALTA_PAGAR : (PAGO[r.estadoPago] ?? PAGO.pendiente)
   const tel = r.cliente?.telefono?.replace(/\D/g, '')
 
-  const entregar = async (enEfectivo?: boolean) => {
-    setEnviando(true)
-    await onEntregar(r, enEfectivo)
-    setEnviando(false)
+  const entregar = (enEfectivo?: boolean) => {
+    onEntregar(r, enEfectivo)
     setPreguntando(null)
   }
+  const cobra = (r.metodoPago === 'efectivo' && r.estadoPago !== 'pagado') || porAnotar?.enEfectivo
   return (
-    <div className={`rounded-2xl border bg-card p-4 shadow-suave ${abierto ? 'border-brand/40' : 'border-border opacity-80'}`}>
+    <div className={`rounded-2xl border bg-card p-4 shadow-suave ${abierto || porAnotar ? 'border-brand/40' : 'border-border opacity-80'}`}>
       <div className="flex items-start gap-3">
         {r.bolsa && <Foto src={r.bolsa.imagen} alt="" className="size-14 shrink-0 rounded-xl object-cover" />}
         <div className="min-w-0 flex-1">
@@ -122,8 +133,10 @@ function Pedido({
           <Confirmar
             pregunta={preguntaNoTengo(r)}
             si={noVino ? 'Sí, devolverle' : 'Sí, no lo tengo'}
+            no="No, sí lo tengo"
             onSi={() => onNoTengo(r)}
             onCerrar={() => setPreguntando(null)}
+            peligro
           />
         </div>
       )}
@@ -133,17 +146,12 @@ function Pedido({
             El banco todavía no confirma este pago. ¿Te pagó Bs {r.total} en efectivo?
           </p>
           <div className="grid grid-cols-2 gap-3">
-            <GhostButton onClick={() => entregar(false)} disabled={enviando}>
-              No, pagó con QR
-            </GhostButton>
-            <Button onClick={() => entregar(true)} disabled={enviando}>
-              Sí, en efectivo
-            </Button>
+            <GhostButton onClick={() => entregar(false)}>No, pagó con QR</GhostButton>
+            <Button onClick={() => entregar(true)}>Sí, en efectivo</Button>
           </div>
           <button
             type="button"
             onClick={() => setPreguntando(null)}
-            disabled={enviando}
             className="tap mx-auto block min-h-9 text-sm font-semibold text-ambar-ink underline underline-offset-4"
           >
             Todavía no lo entrego
@@ -152,17 +160,34 @@ function Pedido({
       )}
       {abierto && preguntando !== 'no-tengo' && !(preguntando === 'pago' && sinConfirmar) && (
         <div className="mt-3 space-y-1">
-          <Button full onClick={() => (sinConfirmar ? setPreguntando('pago') : entregar())} disabled={enviando}>
-            <PackageCheck className="size-5" aria-hidden /> {enviando ? 'Anotando…' : noVino ? 'Vino tarde y se lo entregué' : 'Entregado'}
+          <Button full onClick={() => (sinConfirmar ? setPreguntando('pago') : entregar())}>
+            <PackageCheck className="size-5" aria-hidden /> {noVino ? 'Vino tarde y se lo entregué' : 'Entregado'}
           </Button>
           {(!noVino || r.estadoPago === 'pagado') && (
             <button
               type="button"
               onClick={() => setPreguntando('no-tengo')}
-              disabled={enviando}
               className="tap mx-auto block min-h-11 px-3 text-sm font-semibold text-muted-foreground underline underline-offset-4"
             >
               {noVino ? 'Sí vino, pero yo no lo tenía' : 'No lo tengo'}
+            </button>
+          )}
+        </div>
+      )}
+      {porAnotar && (
+        <div role="status" className="mt-3 flex items-center gap-3 rounded-2xl bg-brand-soft p-3">
+          <Check className="size-6 shrink-0 text-brand-dark" strokeWidth={3} aria-hidden />
+          <p className="min-w-0 flex-1 text-base font-bold leading-snug text-brand-dark">
+            {porAnotar.segundos > 0 ? 'Entregado' : 'Anotando…'}
+            {cobra && <span className="block text-sm font-semibold">Cobra Bs {r.total} en efectivo</span>}
+          </p>
+          {porAnotar.segundos > 0 && (
+            <button
+              type="button"
+              onClick={() => onDeshacer(r)}
+              className="tap min-h-11 shrink-0 rounded-full bg-card px-4 text-sm font-bold text-brand-dark ring-1 ring-border"
+            >
+              Deshacer ({porAnotar.segundos})
             </button>
           )}
         </div>
@@ -181,9 +206,83 @@ function Pedido({
   )
 }
 
+/**
+ * "Entregado" se anota después de unos segundos, para poder deshacerlo si tocó el pedido que no
+ * era. Si sale de la pantalla o guarda el celular antes, se anota en ese momento.
+ */
+function useEntregaConDeshacer(onError: (r: ReservaConBolsa, texto: string) => void) {
+  const { entregarPedido } = useStore()
+  const [porAnotar, setPorAnotar] = useState<Record<string, PorAnotar>>({})
+  const pendientes = useRef(new Map<string, { r: ReservaConBolsa; enEfectivo?: boolean; reloj: number }>())
+
+  const quitar = (id: string) => setPorAnotar(({ [id]: _, ...resto }) => resto)
+
+  const anotar = useCallback(
+    async (id: string) => {
+      const p = pendientes.current.get(id)
+      if (!p) return
+      window.clearInterval(p.reloj)
+      pendientes.current.delete(id)
+      setPorAnotar((x) => ({ ...x, [id]: { ...x[id], segundos: 0 } }))
+      try {
+        await entregarPedido(id, p.enEfectivo)
+      } catch (e) {
+        // Se queda escrito en el pedido: puede decirle que devuelva plata y un aviso que se va no alcanza.
+        onError(p.r, e instanceof ErrorApi ? e.message : 'No se pudo anotar. Intenta de nuevo')
+      }
+      quitar(id)
+    },
+    [entregarPedido, onError],
+  )
+  // Para anotar lo pendiente al salir, sin que cada cambio de la tienda lo dispare antes de tiempo.
+  const anotarRef = useRef(anotar)
+  useEffect(() => {
+    anotarRef.current = anotar
+  }, [anotar])
+
+  useEffect(() => {
+    for (const [id, { segundos }] of Object.entries(porAnotar)) if (segundos <= 0) void anotar(id)
+  }, [porAnotar, anotar])
+
+  useEffect(() => {
+    const pendientesAhora = pendientes.current
+    const anotarTodo = () => pendientesAhora.forEach((_, id) => void anotarRef.current(id))
+    const alOcultar = () => document.visibilityState === 'hidden' && anotarTodo()
+    document.addEventListener('visibilitychange', alOcultar)
+    window.addEventListener('pagehide', anotarTodo)
+    return () => {
+      document.removeEventListener('visibilitychange', alOcultar)
+      window.removeEventListener('pagehide', anotarTodo)
+      anotarTodo()
+    }
+  }, [])
+
+  const entregar: Entregar = (r, enEfectivo) => {
+    if (pendientes.current.has(r.id)) return
+    const reloj = window.setInterval(() => {
+      setPorAnotar((x) => (x[r.id] && x[r.id].segundos > 0 ? { ...x, [r.id]: { ...x[r.id], segundos: x[r.id].segundos - 1 } } : x))
+    }, 1000)
+    pendientes.current.set(r.id, { r, enEfectivo, reloj })
+    setPorAnotar((x) => ({ ...x, [r.id]: { segundos: DESHACER_S, enEfectivo } }))
+  }
+
+  const deshacer = (r: ReservaConBolsa) => {
+    const p = pendientes.current.get(r.id)
+    if (!p) return
+    window.clearInterval(p.reloj)
+    pendientes.current.delete(r.id)
+    quitar(r.id)
+  }
+
+  return { porAnotar, entregar, deshacer }
+}
+
 export default function PedidosPanel() {
-  const { pedidosVendedor, panelListo, entregarPedido, rechazarPedido, mostrarToast } = useStore()
+  const { pedidosVendedor, panelListo, rechazarPedido, mostrarToast } = useStore()
   const [aviso, setAviso] = useState<{ id: string; texto: string } | null>(null)
+  const [codigo, setCodigo] = useState('')
+  const alFallar = useCallback((r: ReservaConBolsa, texto: string) => setAviso({ id: r.id, texto }), [])
+  const { porAnotar, entregar, deshacer } = useEntregaConDeshacer(alFallar)
 
   useTitulo('Pedidos · Caserita para negocios', 'Lo que los clientes reservaron en tu negocio y qué falta entregar.')
 
@@ -194,21 +293,28 @@ export default function PedidosPanel() {
     { titulo: 'Entregados', pedidos: con('entregada') },
     { titulo: 'Cancelados', pedidos: con('cancelada') },
   ].filter((s) => s.pedidos.length > 0)
+  const hayAbiertos = pedidosVendedor.some((r) => r.estado === 'activa' || r.estado === 'sin_recoger')
+  const buscando = codigo.length === 4
+  const conEseCodigo = buscando ? pedidosVendedor.filter((r) => r.codigo === codigo && r.estado !== 'cancelada') : []
 
-  const entregar: Entregar = async (r, enEfectivo) => {
-    setAviso(null)
-    try {
-      await entregarPedido(r.id, enEfectivo)
-      mostrarToast(`Entregado · ${r.codigo}${r.metodoPago === 'efectivo' || enEfectivo ? ' · cobraste Bs ' + r.total : ''}`)
-    } catch (e) {
-      // Se queda escrito en el pedido: puede decirle que devuelva plata y el aviso de abajo dura poco.
-      setAviso({ id: r.id, texto: e instanceof ErrorApi ? e.message : 'No se pudo anotar. Intenta de nuevo' })
-    }
-  }
   const noTengo = async (r: ReservaConBolsa) => {
     await rechazarPedido(r.id)
     mostrarToast(`Pedido ${r.codigo} cancelado`)
   }
+  const tarjeta = (r: ReservaConBolsa) => (
+    <Pedido
+      key={r.id}
+      r={r}
+      aviso={aviso?.id === r.id ? aviso.texto : undefined}
+      porAnotar={porAnotar[r.id]}
+      onEntregar={(x, enEfectivo) => {
+        setAviso(null)
+        entregar(x, enEfectivo)
+      }}
+      onDeshacer={deshacer}
+      onNoTengo={noTengo}
+    />
+  )
 
   return (
     <div className="pagina space-y-5 pb-10 pt-5">
@@ -229,10 +335,42 @@ export default function PedidosPanel() {
 
       {!panelListo && <Skeleton className="h-40 rounded-3xl lg:max-w-xl" />}
 
+      {(hayAbiertos || codigo) && (
+        <section className="space-y-3 lg:max-w-xl">
+          <label className="block">
+            <span className="text-base font-bold text-ink">¿Qué código te dice el cliente?</span>
+            <span className="mt-2 flex items-center gap-2 rounded-2xl border-2 border-brand bg-card px-4 focus-within:ring-2 focus-within:ring-brand/25">
+              <input
+                value={codigo}
+                onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="0000"
+                aria-label="Código del cliente"
+                // El tamaño va en style: la regla de 16 px de los casilleros le gana a las clases.
+                style={{ fontSize: '2.25rem', lineHeight: '2.75rem' }}
+                className="min-h-16 w-full min-w-0 bg-transparent text-center font-mono font-extrabold tracking-[0.3em] text-brand-dark placeholder:text-border focus:outline-none"
+              />
+              {codigo && (
+                <button type="button" onClick={() => setCodigo('')} aria-label="Borrar el código" className="tap -mr-2 grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground">
+                  <X className="size-5" aria-hidden />
+                </button>
+              )}
+            </span>
+          </label>
+          {buscando && conEseCodigo.length === 0 && (
+            <p role="alert" className="rounded-2xl bg-ambar-soft p-4 text-sm font-bold text-ambar-ink">
+              Ningún pedido tiene el código {codigo}. Pídele al cliente que te lo muestre otra vez.
+            </p>
+          )}
+          {conEseCodigo.map(tarjeta)}
+        </section>
+      )}
+
       {panelListo && pedidosVendedor.length === 0 && (
         <Vacio titulo="Todavía no hay pedidos">
           <p className="mt-1 text-sm text-muted-foreground">
-            Cuando un cliente reserve algo tuyo, aparece aquí con su código y tu celular suena. Esta pantalla se actualiza sola.
+            Cuando un cliente reserve algo tuyo, aparece aquí con su código. Esta pantalla se actualiza sola y suena mientras la tengas abierta.
           </p>
           <div className="mt-5">
             <LinkButton to="/vendedor" variant="brand">
@@ -242,16 +380,13 @@ export default function PedidosPanel() {
         </Vacio>
       )}
 
-      {secciones.map(({ titulo, pedidos }) => (
-        <section key={titulo} className="space-y-3">
-          <h2 className="text-lg font-extrabold text-ink">{titulo}</h2>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {pedidos.map((r) => (
-              <Pedido key={r.id} r={r} aviso={aviso?.id === r.id ? aviso.texto : undefined} onEntregar={entregar} onNoTengo={noTengo} />
-            ))}
-          </div>
-        </section>
-      ))}
+      {!buscando &&
+        secciones.map(({ titulo, pedidos }) => (
+          <section key={titulo} className="space-y-3">
+            <h2 className="text-lg font-extrabold text-ink">{titulo}</h2>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{pedidos.map(tarjeta)}</div>
+          </section>
+        ))}
     </div>
   )
 }

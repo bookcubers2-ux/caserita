@@ -11,9 +11,10 @@
  *      paga en 15 minutos, la comida vuelve a la venta;
  *   3. con el pago confirmado, el pedido aparece en el panel del negocio y a
  *      Telegram llega un botón para avisarle por WhatsApp;
- *   4. el negocio marca "Entregado" cuando el vecino recoge. Si no tiene la comida
- *      marca "No lo tengo" y al vecino se le devuelve todo;
- *   5. el vecino califica al negocio.
+ *   4. el negocio marca "Entregado" cuando el vecino recoge (solo el negocio: así nadie
+ *      cierra un pedido que no se entregó). Si no tiene la comida marca "No lo tengo" y
+ *      al vecino se le devuelve todo;
+ *   5. ya entregado, el vecino califica al negocio.
  *
  * Vende tanto una casera como un restaurante: aquí se los llama igual, "negocio". En la base
  * quedan los nombres de siempre (vendedores, y 'casera' en cancelada_por).
@@ -697,10 +698,13 @@ async function publicacionesDeHoy(vendedorId: string) {
  * Lo que vendió otros días, sin repetir: cada día hay que publicar de nuevo y así no lo vuelve a escribir.
  * Las que quedaron con cierra_en = creada_en son de muestra o de antes, con un precio normal inventado.
  */
+/** Cuántos productos de otros días se recuerdan para "Volver a vender". */
+const RECORDADOS = 40
+
 async function publicacionesDeAntes(vendedorId: string) {
   const ahora = Date.now()
   const filas = await q<FilaPublicacion>(
-    `${SQL_PUBLICACIONES} b.creada_en < $2 AND b.cierra_en <= $3 AND b.cierra_en > b.creada_en ORDER BY b.creada_en DESC LIMIT 60`,
+    `${SQL_PUBLICACIONES} b.creada_en < $2 AND b.cierra_en <= $3 AND b.cierra_en > b.creada_en ORDER BY b.creada_en DESC LIMIT 300`,
     [vendedorId, inicioDelDia(ahora), ahora],
   )
   const vistos = new Set<string>()
@@ -709,7 +713,7 @@ async function publicacionesDeAntes(vendedorId: string) {
       const titulo = b.titulo.toLowerCase()
       return !vistos.has(titulo) && vistos.add(titulo)
     })
-    .slice(0, 6)
+    .slice(0, RECORDADOS)
     .map(armarPublicacion)
 }
 
@@ -721,9 +725,13 @@ async function quitarPublicacion(p: Peticion, id: string): Promise<Respuesta> {
   return { status: 204, cuerpo: undefined }
 }
 
+const ERROR_HORA_CON_PEDIDOS = 'Ya tienes pedidos con esta hora. Para no confundir a tus clientes, la hora queda como está'
+
 /**
- * Cambia cuántos quedan, la pausa o la vuelve a activar mientras dure su horario. Todo en una sola
- * orden a la base: si alguien reserva en ese mismo momento, no se vende de más.
+ * Cambia cuántos quedan, el precio o la hora, o la pausa y la vuelve a activar, mientras dure su
+ * horario. Todo en una sola orden a la base: si alguien reserva en ese mismo momento, no se vende
+ * de más. Los pedidos que ya le hicieron guardan su precio; la hora solo cambia si no hay ninguno
+ * por entregar, porque esos clientes ya saben a qué hora ir.
  */
 async function cambiarPublicacion(p: Peticion, id: string): Promise<Respuesta> {
   const vendedorId = await vendedorDe(p)
@@ -732,17 +740,34 @@ async function cambiarPublicacion(p: Peticion, id: string): Promise<Respuesta> {
   if (!Number.isInteger(sumar) || Math.abs(sumar) > CANTIDAD_MAX) throw new ErrorHttp(400, 'Cantidad inválida')
   const quitada = typeof d.aLaVenta === 'boolean' ? !d.aLaVenta : null
   const ahora = Date.now()
+  let precio: number | null = null
+  let precioNormal: number | null = null
+  if (d.precio !== undefined) {
+    precio = Number(d.precio)
+    if (!precioValido(precio)) throw new ErrorHttp(400, ERROR_PRECIO)
+    precioNormal = d.precioNormal == null ? precio : Number(d.precioNormal)
+    if (precioNormal !== precio && !precioNormalValido(precioNormal, precio)) throw new ErrorHttp(400, ERROR_PRECIO_NORMAL)
+  }
+  const recojo = d.horario === undefined ? null : leerHorario(String(d.horario), ahora)
+  if (d.horario !== undefined && !recojo) throw new ErrorHttp(400, ERROR_HORARIO)
   const cambiada = await q(
-    `UPDATE bolsas SET cantidad = cantidad + $3::int, disponibles = disponibles + $3::int, quitada = COALESCE($4::boolean, quitada)
+    `UPDATE bolsas SET cantidad = cantidad + $3::int, disponibles = disponibles + $3::int, quitada = COALESCE($4::boolean, quitada),
+            precio_nuevo = COALESCE($6::int, precio_nuevo), precio_viejo = COALESCE($7::int, precio_viejo),
+            recojo_inicio = COALESCE($8::text, recojo_inicio), recojo_fin = COALESCE($9::text, recojo_fin),
+            cierra_en = COALESCE($10::bigint, cierra_en)
      WHERE id = $1 AND vendedor_id = $2 AND cierra_en > $5
        AND disponibles + $3::int >= 0 AND cantidad + $3::int BETWEEN 1 AND ${CANTIDAD_MAX}
+       AND ($8::text IS NULL OR NOT EXISTS (SELECT 1 FROM reservas r WHERE r.bolsa_id = bolsas.id AND r.estado = 'activa'))
      RETURNING id`,
-    [id, vendedorId, sumar, quitada, ahora],
+    [id, vendedorId, sumar, quitada, ahora, precio, precioNormal,
+      recojo?.recojoInicio ?? null, recojo?.recojoFin ?? null, recojo?.cierraEn ?? null],
   )
   const pub = (await publicacionesDeHoy(vendedorId)).find((x) => x.id === id)
   if (!pub) throw new ErrorHttp(404, 'Publicación no encontrada')
   if (cambiada.length === 0) {
-    throw new ErrorHttp(409, pub.estado === 'cerrada' ? 'Su horario ya terminó. Ponlo a la venta de nuevo' : 'No se pudo cambiar. Revisa cuántos te quedan')
+    if (pub.estado === 'cerrada') throw new ErrorHttp(409, 'Su horario ya terminó. Ponlo a la venta de nuevo')
+    const conPedidos = recojo && (await uno("SELECT 1 FROM reservas WHERE bolsa_id = $1 AND estado = 'activa' LIMIT 1", [id]))
+    throw new ErrorHttp(409, conPedidos ? ERROR_HORA_CON_PEDIDOS : 'No se pudo cambiar. Revisa cuántos te quedan')
   }
   return ok(pub)
 }
@@ -1641,15 +1666,10 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
     if (b && c === 'cobro' && m === 'GET') return estadoCobro(p, b)
     if (b && c === 'efectivo' && m === 'PATCH') return pagarAlRecoger(p, b)
     if (b && c === 'calificar' && m === 'POST') return calificar(p, b)
+    // Lo usaban versiones viejas de la app. Ahora solo el negocio da un pedido por entregado:
+    // si lo cerraba el vecino, al negocio le quedaba la comisión de una venta que no cobró.
     if (b && c === 'recogida' && m === 'PATCH') {
-      const clienteId = await clienteDe(p)
-      await reservaDelCliente(b, clienteId)
-      await revisarPagoAbierto(b)
-      const r = await reservaDelCliente(b, clienteId)
-      if (r.estado !== 'activa') throw new ErrorHttp(409, porQueCerro(r.estado))
-      if (esperaPago(r)) throw new ErrorHttp(409, 'Todavía no vemos tu pago. Paga con el QR o elige efectivo')
-      await marcarEntregada(b)
-      return ok(await armarReserva(await reservaDelCliente(b, clienteId)))
+      throw new ErrorHttp(409, 'El negocio marca la entrega cuando te da tu pedido. Después podrás calificarlo')
     }
   }
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
-import { COMISION_PCT, precioValido } from '../../data/precios'
+import { COMISION_PCT, PRECIO_MAX, PRECIO_MIN, precioValido } from '../../data/precios'
 import { finesSugeridos } from '../../lib/horarios'
 import { bs } from '../../lib/texto'
 import { Chip } from '../../components/ui'
@@ -75,6 +75,18 @@ export function CasilleroPrecio({
         className={`w-full min-w-0 bg-transparent font-extrabold placeholder:font-bold placeholder:text-border focus:outline-none ${destacado ? 'text-brand' : 'text-ink'}`}
       />
     </label>
+  )
+}
+
+/** Para lo que cuesta menos del mínimo, o más del tope: cómo venderlo igual. */
+export function AvisoPaquete({ precio }: { precio: number }) {
+  if (!(precio > 0) || precioValido(precio)) return null
+  return (
+    <p className="rounded-2xl bg-ambar-soft p-4 text-sm font-semibold text-ambar-ink">
+      {precio < PRECIO_MIN
+        ? `El precio mínimo es Bs ${PRECIO_MIN}. Si cada uno cuesta menos, véndelos en paquete: por ejemplo, 4 cuñapés por Bs 10.`
+        : `El precio máximo es Bs ${PRECIO_MAX}. Si es algo grande, como una torta entera, véndelo por porciones.`}
+    </p>
   )
 }
 

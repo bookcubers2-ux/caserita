@@ -63,7 +63,7 @@ export default function TarjetaProducto({
             {bolsa.vendedor.nombre}
             {km !== null && <b className="font-semibold text-ubicacion"> · {textoDistancia(km, !lugar?.exacto)}</b>}
           </p>
-          <p className={`flex items-center gap-1.5 text-sm ${falta ? 'font-bold text-ambar-ink' : 'text-muted-foreground'}`}>
+          <p className={`flex items-center gap-1.5 text-sm ${falta ? 'font-bold text-ambar-ink' : 'font-semibold text-ink'}`}>
             <Clock className="size-4 shrink-0" aria-hidden />
             <span className="truncate">{falta ?? textoRecojo(bolsa, ahora)}</span>
           </p>

@@ -2,7 +2,6 @@ import { MessageCircle, SearchX, WifiOff } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { enlaceWhatsApp } from '../lib/celular'
 import { useLugar } from '../lugar'
-import { modoDemo } from '../services/api'
 import { useStore } from '../store'
 import Simbolo from './Simbolo'
 import { Button, EnlaceExterno, GhostButton, LinkButton, Vacio } from './ui'
@@ -49,7 +48,6 @@ export default function SinBolsas({ filtrando = false, onLimpiar }: { filtrando?
             <MessageCircle className="size-5" aria-hidden /> Avísame por WhatsApp
           </EnlaceExterno>
         )}
-        {!modoDemo && <LinkButton to="/demo">Ver una demostración</LinkButton>}
         <LinkButton to="/como-funciona">Cómo funciona</LinkButton>
       </div>
     </Vacio>

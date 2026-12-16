@@ -132,7 +132,7 @@ export const BOLSAS: BolsaDeMuestra[] = [
     vendedorId: 'v2',
     titulo: 'Hamburguesa con papas',
     descripcion: 'Hamburguesa de carne con queso, lechuga y tomate, y una porción de papas fritas.',
-    categoria: 'Cena',
+    categoria: 'Comida rápida',
     precioViejo: 45,
     precioNuevo: 22,
     abreEnMin: 0,
@@ -162,7 +162,7 @@ export const BOLSAS: BolsaDeMuestra[] = [
     vendedorId: 'v4',
     titulo: 'Pizza margarita mediana',
     descripcion: 'Tomate, mozzarella y albahaca. Ocho porciones, para llevar.',
-    categoria: 'Cena',
+    categoria: 'Comida rápida',
     precioViejo: 60,
     precioNuevo: 24,
     abreEnMin: 30,
@@ -207,7 +207,7 @@ export const BOLSAS: BolsaDeMuestra[] = [
     vendedorId: 'v7',
     titulo: 'Salchipapa completa',
     descripcion: 'Papa frita, salchicha, chorrellana y llajua. Una porción grande.',
-    categoria: 'Cena',
+    categoria: 'Comida rápida',
     precioViejo: 16,
     precioNuevo: 8,
     abreEnMin: 90,
@@ -222,7 +222,7 @@ export const BOLSAS: BolsaDeMuestra[] = [
     vendedorId: 'v8',
     titulo: 'Combo de sushi: 12 piezas',
     descripcion: 'Rolls de salmón y sashimi surtido, preparados hoy.',
-    categoria: 'Cena',
+    categoria: 'Comida oriental',
     precioViejo: 70,
     precioNuevo: 32,
     abreEnMin: 30,
@@ -252,7 +252,7 @@ export const BOLSAS: BolsaDeMuestra[] = [
     vendedorId: 'v7',
     titulo: 'Lomito con papas y ensalada',
     descripcion: 'Carne a la plancha, papa frita y ensalada de cebolla y tomate. Una porción.',
-    categoria: 'Cena',
+    categoria: 'Comida rápida',
     precioViejo: 28,
     precioNuevo: 15,
     abreEnMin: 0,
@@ -320,15 +320,22 @@ export function recojoDeMuestra(b: BolsaDeMuestra, ahora = Date.now()): Recojo {
   return { recojoInicio: horaCorta(abre), recojoFin: horaCorta(cierraEn), cierraEn }
 }
 
-export const CATEGORIAS = ['Pan del día', 'Almuerzo', 'Repostería', 'Frutas', 'Cena'] as const
+export const CATEGORIAS = ['Almuerzo', 'Comida rápida', 'Pan del día', 'Repostería', 'Desayuno', 'Comida oriental', 'Frutas', 'Cena'] as const
 
 /** Cómo se muestra cada categoría, y otras palabras con las que alguien la buscaría. */
 export const CATEGORIA: Record<Categoria, { nombre: string; foto: string; palabras: string }> = {
   'Pan del día': { nombre: 'Panadería', foto: '/img/panaderia.jpg', palabras: 'pan panaderia marraqueta masita cuñape horneado desayuno croissant medialuna factura cafe' },
   Almuerzo: { nombre: 'Almuerzo', foto: '/img/pollo.jpg', palabras: 'almuerzo comida sopa segundo menu buffet pollo pasta fideo bowl ensalada' },
   Repostería: { nombre: 'Postres', foto: '/img/torta.jpg', palabras: 'postre dulce torta queque masita pastel galleta gelatina helado cafe' },
-  Frutas: { nombre: 'Frutas', foto: '/img/frutas.jpg', palabras: 'fruta verdura hortaliza canasta mercado' },
-  Cena: { nombre: 'Cena', foto: '/img/pizza.jpg', palabras: 'cena noche sandwich hamburguesa lomito pollo papas pizza sushi roll' },
+  Frutas: { nombre: 'Frutas y verduras', foto: '/img/frutas.jpg', palabras: 'fruta verdura hortaliza canasta mercado' },
+  Cena: { nombre: 'Cena', foto: '/img/almuerzo.jpg', palabras: 'cena noche comida olla plato' },
+  'Comida rápida': {
+    nombre: 'Comida rápida',
+    foto: '/img/hamburguesa.jpg',
+    palabras: 'pizza hamburguesa lomito sandwich salchipapa papas tucumana empanada broaster pollo frito hot dog',
+  },
+  Desayuno: { nombre: 'Desayuno y café', foto: '/img/cafe.jpg', palabras: 'desayuno cafe croissant medialuna te api jugo sandwich' },
+  'Comida oriental': { nombre: 'Sushi y oriental', foto: '/img/sushi.jpg', palabras: 'sushi roll oriental japonesa china chaufa wok ramen' },
 }
 
 /** Con qué se rellena una bolsa recién publicada según su categoría. */
@@ -367,30 +374,51 @@ export const PLANTILLA_POR_CATEGORIA: Record<
   Cena: {
     titulo: 'Cena del día',
     descripcion: 'Lo que quedó listo al cierre.',
-    imagen: '/img/pizza.jpg',
+    imagen: '/img/almuerzo.jpg',
     kgComida: 1.1,
     kgCO2: 2.8,
+  },
+  'Comida rápida': {
+    titulo: 'Comida rápida del día',
+    descripcion: 'Lo que quedó listo al cierre.',
+    imagen: '/img/hamburguesa.jpg',
+    kgComida: 0.8,
+    kgCO2: 2.5,
+  },
+  Desayuno: {
+    titulo: 'Desayuno del día',
+    descripcion: 'Lo que quedó del desayuno de hoy.',
+    imagen: '/img/cafe.jpg',
+    kgComida: 0.5,
+    kgCO2: 1.3,
+  },
+  'Comida oriental': {
+    titulo: 'Rolls y comida oriental del día',
+    descripcion: 'Lo que quedó listo al cierre.',
+    imagen: '/img/sushi.jpg',
+    kgComida: 0.6,
+    kgCO2: 2,
   },
 }
 
 
 /** Fotos para publicar cuando el negocio no tiene una propia a mano. Elegir una ya dice qué tipo de comida es. */
 export const FOTOS_DISPONIBLES: { src: string; etiqueta: string; categoria: Categoria }[] = [
-  { src: '/img/pizza.jpg', etiqueta: 'Pizza', categoria: 'Cena' },
-  { src: '/img/hamburguesa.jpg', etiqueta: 'Hamburguesa', categoria: 'Cena' },
-  { src: '/img/sushi.jpg', etiqueta: 'Sushi', categoria: 'Cena' },
+  { src: '/img/pizza.jpg', etiqueta: 'Pizza', categoria: 'Comida rápida' },
+  { src: '/img/hamburguesa.jpg', etiqueta: 'Hamburguesa', categoria: 'Comida rápida' },
+  { src: '/img/sushi.jpg', etiqueta: 'Sushi', categoria: 'Comida oriental' },
   { src: '/img/pollo.jpg', etiqueta: 'Pollo con papas', categoria: 'Almuerzo' },
   { src: '/img/pasta.jpg', etiqueta: 'Pasta', categoria: 'Almuerzo' },
   { src: '/img/bowl.jpg', etiqueta: 'Plato del día', categoria: 'Almuerzo' },
-  { src: '/img/cafe.jpg', etiqueta: 'Café y croissant', categoria: 'Pan del día' },
+  { src: '/img/cafe.jpg', etiqueta: 'Café y croissant', categoria: 'Desayuno' },
   { src: '/img/torta.jpg', etiqueta: 'Torta', categoria: 'Repostería' },
   { src: '/img/panaderia.jpg', etiqueta: 'Panadería', categoria: 'Pan del día' },
   { src: '/img/frutas.jpg', etiqueta: 'Ensalada de frutas', categoria: 'Frutas' },
   { src: '/img/pan.jpg', etiqueta: 'Pan', categoria: 'Pan del día' },
   { src: '/img/almuerzo.jpg', etiqueta: 'Almuerzo casero', categoria: 'Almuerzo' },
-  { src: '/img/tucumanas.jpg', etiqueta: 'Tucumanas y empanadas', categoria: 'Cena' },
-  { src: '/img/salchipapa.jpg', etiqueta: 'Salchipapa', categoria: 'Cena' },
-  { src: '/img/chola.jpg', etiqueta: 'Sándwich', categoria: 'Cena' },
+  { src: '/img/tucumanas.jpg', etiqueta: 'Tucumanas y empanadas', categoria: 'Comida rápida' },
+  { src: '/img/salchipapa.jpg', etiqueta: 'Salchipapa', categoria: 'Comida rápida' },
+  { src: '/img/chola.jpg', etiqueta: 'Sándwich', categoria: 'Comida rápida' },
   { src: '/img/verduras.jpg', etiqueta: 'Verduras', categoria: 'Frutas' },
 ]
 

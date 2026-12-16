@@ -116,9 +116,6 @@ export const getCobro = async (id: string) => (local ? (await local).getCobro(id
 export const pagarAlRecoger = async (id: string) =>
   local ? (await local).pagarAlRecoger(id) : pedir<ReservaConBolsa>(`/reservas/${id}/efectivo`, json('PATCH'))
 
-export const marcarRecogidaApi = async (id: string) =>
-  local ? (await local).marcarRecogidaApi(id) : pedir<ReservaConBolsa>(`/reservas/${id}/recogida`, json('PATCH'))
-
 export const cancelarReservaApi = async (id: string) =>
   local ? (await local).cancelarReservaApi(id) : pedir<void>(`/reservas/${id}`, json('DELETE'))
 
@@ -149,7 +146,7 @@ export const getPublicacionesDeAntes = async () =>
 export const crearPublicacion = async (datos: NuevaPublicacion) =>
   local ? (await local).crearPublicacion(datos) : pedir<Publicacion>('/publicaciones', json('POST', datos))
 
-/** Cambia cuántos le quedan, o la pausa y la vuelve a activar. */
+/** Cambia cuántos le quedan, el precio o la hora, o la pausa y la vuelve a activar. */
 export const cambiarPublicacion = async (id: string, cambio: CambioPublicacion) =>
   local ? (await local).cambiarPublicacion(id, cambio) : pedir<Publicacion>(`/publicaciones/${id}`, json('PATCH', cambio))
 

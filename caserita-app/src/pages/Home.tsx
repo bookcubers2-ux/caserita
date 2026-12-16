@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { ChevronDown, ChevronRight, LocateFixed, MapPin, Search, X } from 'lucide-react'
 import type { BolsaConVendedor, Categoria, ReservaConBolsa } from '../types'
 import { REFRESCO_MS, useSondeo, useStore } from '../store'
@@ -13,7 +13,6 @@ import { useAhora } from '../lib/useAhora'
 import { useTitulo } from '../lib/useTitulo'
 import { descuento, PRECIO_MIN } from '../data/precios'
 import { CATEGORIA, CATEGORIAS } from '../data/seed'
-import Bienvenida, { faltaBienvenida } from '../components/Bienvenida'
 import Foto from '../components/Foto'
 import Simbolo from '../components/Simbolo'
 import SinBolsas from '../components/SinBolsas'
@@ -121,7 +120,6 @@ export default function Home() {
   const [ordenElegido, setOrden] = useRecordado<Orden | null>('inicio:orden', null)
   const [soloAhora, setSoloAhora] = useRecordado('inicio:ahora', false)
   const [soloFavoritos, setSoloFavoritos] = useRecordado('inicio:favoritos', false)
-  const [bienvenida, setBienvenida] = useState(faltaBienvenida)
 
   useTitulo(
     'Caserita · Comida del día con descuento en Santa Cruz',
@@ -298,7 +296,6 @@ export default function Home() {
         )}
       </div>
 
-      {bienvenida && <Bienvenida onCerrar={() => setBienvenida(false)} />}
     </>
   )
 }

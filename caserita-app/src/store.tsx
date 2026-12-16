@@ -51,7 +51,6 @@ interface Store {
   subirComprobante: (reservaId: string, imagen: string) => Promise<ReservaConBolsa>
   pagarAlRecoger: (reservaId: string) => Promise<ReservaConBolsa>
   cancelarReserva: (reservaId: string) => Promise<void>
-  marcarRecogida: (reservaId: string) => Promise<ReservaConBolsa>
   calificar: (reservaId: string, estrellas: number, comentario: string) => Promise<ReservaConBolsa>
   /** Sesión del negocio en su panel. */
   sesion: SesionVendedor | null
@@ -258,7 +257,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       subirComprobante: (id: string, imagen: string) => hacer(() => api.subirComprobante(id, imagen)),
       pagarAlRecoger: (id: string) => hacer(() => api.pagarAlRecoger(id)),
       cancelarReserva: (id: string) => hacer(() => api.cancelarReservaApi(id)),
-      marcarRecogida: (id: string) => hacer(() => api.marcarRecogidaApi(id)),
       calificar: (id: string, estrellas: number, comentario: string) => hacer(() => api.calificarApi(id, estrellas, comentario)),
       guardarUsuario: async (d: { nombre: string; telefono: string }) => {
         guardarDatosCliente(d)

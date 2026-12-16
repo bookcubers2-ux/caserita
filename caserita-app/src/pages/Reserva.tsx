@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
-import { Check, Download, Loader, MessageCircle, Navigation, PackageCheck, QrCode, Share2, Star, X } from 'lucide-react'
+import { Check, Download, Loader, MessageCircle, Navigation, QrCode, Send, Share2, Star, X } from 'lucide-react'
 import type { ReservaConBolsa } from '../types'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { useSondeo, useStore } from '../store'
 import { useLugar } from '../lugar'
-import { enlaceWhatsApp } from '../lib/celular'
+import { celularDe, enlaceWhatsApp } from '../lib/celular'
+import { datosCliente } from '../lib/cliente'
 import { compartir } from '../lib/compartir'
 import { explicarPedido } from '../lib/explicarPedido'
 import { textoDistancia } from '../lib/geo'
@@ -47,13 +48,30 @@ function Dato({ nombre, children }: { nombre: string; children: React.ReactNode 
   )
 }
 
+/**
+ * Todo lo del pedido en un mensaje para mandárselo a sí mismo por WhatsApp: el pedido se ve solo
+ * en este navegador, y así no lo pierde si después abre Caserita desde otro lado.
+ */
+function mensajeDelPedido(r: ReservaConBolsa): string {
+  const b = r.bolsa!
+  return [
+    'Mi pedido de Caserita',
+    `Código: ${r.codigo}`,
+    `${queLleva(r.cantidad, b.titulo)}, de ${b.vendedor.nombre}`,
+    `Recoger de ${b.recojoInicio} a ${b.recojoFin}`,
+    `Dónde: ${b.vendedor.direccion}`,
+    r.estadoPago === 'pagado' ? `Ya está pagado: Bs ${r.total}` : `Pago al recoger: Bs ${r.total} en efectivo`,
+    `Cómo llegar: ${comoLlegar(b.vendedor)}`,
+  ].join('\n')
+}
+
 function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean }) {
-  const { qrAutomatico, cancelarReserva, marcarRecogida, mostrarToast } = useStore()
+  const { qrAutomatico, cancelarReserva, mostrarToast } = useStore()
   const { lugar, distanciaA } = useLugar()
   const puedeInstalar = usePuedeInstalar()
   const [pagando, setPagando] = useState(false)
   const [calificando, setCalificando] = useState(false)
-  const [preguntando, setPreguntando] = useState<'cancelar' | 'recogido' | null>(null)
+  const [preguntando, setPreguntando] = useState<'cancelar' | null>(null)
 
   const bolsa = reserva.bolsa!
   const { vendedor } = bolsa
@@ -66,12 +84,9 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
   const porRecoger = activa && !faltaPagar
   const enPie = entregada || porRecoger
   const seCayo = reserva.estado === 'cancelada' || reserva.estado === 'vencida'
-  // El negocio lo entregó y nadie lo anotó: con esto igual puede calificarlo.
-  const puedeHaberRecogido = porRecoger || reserva.estado === 'sin_recoger'
   const km = distanciaA(vendedor)
 
   const cancelar = () => cancelarReserva(reserva.id).then(() => mostrarToast('Pedido cancelado. La comida volvió a la venta'))
-  const recogido = () => marcarRecogida(reserva.id).then(() => mostrarToast('¡Buen provecho! Ya puedes calificar al negocio'))
 
   return (
     <div className="space-y-5">
@@ -95,7 +110,14 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
         <p className="mt-1 text-base text-muted-foreground">{detalle}</p>
       </div>
 
-      {porRecoger && <CodigoBox codigo={reserva.codigo} />}
+      {porRecoger && (
+        <div className="space-y-3">
+          <CodigoBox codigo={reserva.codigo} />
+          <EnlaceExterno href={enlaceWhatsApp(celularDe(datosCliente().telefono), mensajeDelPedido(reserva))}>
+            <Send className="size-5" aria-hidden /> Mandarme el código por WhatsApp
+          </EnlaceExterno>
+        </div>
+      )}
 
       {faltaPagar && (
         <Button full onClick={() => setPagando(true)}>
@@ -134,7 +156,7 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
                   : `Bs ${reserva.total} en efectivo. Lleva el monto justo si puedes.`}
           </Paso>
           <Paso hecho={false} actual={porRecoger && pagado} titulo={textoRecojo(bolsa)}>
-            {vendedor.nombre}, {vendedor.direccion}
+            {vendedor.nombre}, {vendedor.direccion}. Cuando te lo entreguen, el negocio lo marca y aquí podrás calificarlo.
           </Paso>
         </ol>
       )}
@@ -162,22 +184,14 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
         </Dato>
       </dl>
 
-      {preguntando === 'recogido' && (
-        <Confirmar
-          pregunta="¿Ya tienes tu comida? Márcalo solo si el negocio ya te la entregó."
-          si="Sí, ya la tengo"
-          no="Todavía no"
-          onSi={recogido}
-          onCerrar={() => setPreguntando(null)}
-        />
-      )}
       {preguntando === 'cancelar' && (
         <Confirmar
-          pregunta="¿Cancelar este pedido? La comida vuelve a la venta para otro vecino."
+          pregunta="¿Cancelar este pedido? La comida vuelve a la venta para otra persona."
           si="Sí, cancelar"
           no="No, lo quiero"
           onSi={cancelar}
           onCerrar={() => setPreguntando(null)}
+          peligro
         />
       )}
 
@@ -191,11 +205,6 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
           {verificando && (
             <GhostButton full onClick={() => setPagando(true)}>
               <Loader className="size-5 animate-spin" aria-hidden /> Ver cómo va el pago
-            </GhostButton>
-          )}
-          {puedeHaberRecogido && (
-            <GhostButton full onClick={() => setPreguntando('recogido')}>
-              <PackageCheck className="size-5" aria-hidden /> Ya lo recogí
             </GhostButton>
           )}
           {WHATSAPP_CASERITA && (

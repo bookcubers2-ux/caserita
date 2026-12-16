@@ -302,13 +302,6 @@ function entregar(r: ReservaInterna) {
   }
 }
 
-export async function marcarRecogidaApi(id: string): Promise<ReservaConBolsa> {
-  const r = buscarActiva(id)
-  entregar(r)
-  guardar()
-  return armar(r)
-}
-
 export async function cancelarReservaApi(id: string): Promise<void> {
   const r = buscarActiva(id)
   if (r.estadoPago === 'pagado') throw new ErrorApi('Ya está pagado: este pedido no se puede cancelar', 409)
@@ -406,10 +399,11 @@ export async function getPublicaciones(): Promise<Publicacion[]> {
 
 export async function getPublicacionesDeAntes(): Promise<Publicacion[]> {
   const vid = vendedorActual()
-  return [...publicacionesDe(vid, (b) => !esDeHoy(b)), ...(DE_OTROS_DIAS[vid] ?? [])].slice(0, 6)
+  return [...publicacionesDe(vid, (b) => !esDeHoy(b)), ...(DE_OTROS_DIAS[vid] ?? [])].slice(0, 40)
 }
 
-export async function cambiarPublicacion(id: string, { sumar = 0, aLaVenta }: CambioPublicacion): Promise<Publicacion> {
+export async function cambiarPublicacion(id: string, cambio: CambioPublicacion): Promise<Publicacion> {
+  const { sumar = 0, aLaVenta, precio, horario } = cambio
   const vid = vendedorActual()
   const b = estado.bolsas.find((x) => x.id === id && x.vendedorId === vid)
   if (!b) throw new ErrorApi('Publicación no encontrada', 404)
@@ -417,9 +411,24 @@ export async function cambiarPublicacion(id: string, { sumar = 0, aLaVenta }: Ca
   if (b.disponibles + sumar < 0 || b.cantidad + sumar < 1 || b.cantidad + sumar > 200) {
     throw new ErrorApi('No se pudo cambiar. Revisa cuántos te quedan', 409)
   }
+  const precioNormal = cambio.precioNormal ?? precio
+  if (precio !== undefined) {
+    if (!precioValido(precio)) throw new ErrorApi(ERROR_PRECIO, 400)
+    if (precioNormal !== precio && !precioNormalValido(precioNormal!, precio)) throw new ErrorApi(ERROR_PRECIO_NORMAL, 400)
+  }
+  const recojo = horario === undefined ? null : leerHorario(horario)
+  if (horario !== undefined && !recojo) throw new ErrorApi(ERROR_HORARIO, 400)
+  if (recojo && estado.reservas.some((r) => r.bolsaId === id && r.estado === 'activa')) {
+    throw new ErrorApi('Ya tienes pedidos con esta hora. Para no confundir a tus clientes, la hora queda como está', 409)
+  }
   b.cantidad += sumar
   b.disponibles += sumar
   if (aLaVenta !== undefined) b.quitada = !aLaVenta
+  if (precio !== undefined) {
+    b.precioNuevo = precio
+    b.precioViejo = precioNormal!
+  }
+  if (recojo) Object.assign(b, recojo)
   guardar()
   return armarPublicacion(b)
 }
