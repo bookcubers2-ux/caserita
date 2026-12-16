@@ -72,6 +72,15 @@ Las caseras publican a un precio fijo, de Bs 8 a Bs 20, y cada precio tiene su Q
 - El nombre que se muestra junto al QR está en `src/services/pago.ts` (`TITULAR_QR`). Tiene que ser igual al que muestra el banco.
 - Para ampliar el rango: `src/data/precios.ts`.
 
+### 6. Correo para «¿Olvidaste tu contraseña?» (Resend, gratis)
+Sin esto, «¿Olvidaste tu contraseña?» abre el WhatsApp de Caserita y el equipo da una contraseña provisoria desde `/cuentas`.
+
+- Crear la cuenta en resend.com y agregar el dominio `caserita.shop`.
+- Resend muestra unos registros DNS. Se agregan en Porkbun, donde está el dominio. Cuando Resend dice **Verified**, ya puede mandar correos desde `avisos@caserita.shop`.
+- Crear una API key con permiso **solo de envío** y ponerla en Vercel como `RESEND_API_KEY`. Redesplegar.
+- Opcional: `CORREO_REMITENTE` cambia el remitente (por defecto `Caserita <avisos@caserita.shop>`).
+- Cómo funciona: el vecino escribe su correo, toca «¿Olvidaste tu contraseña?» y le llega un botón que abre `/nueva-clave`. El enlace sirve una hora y una sola vez; al guardar la contraseña nueva queda adentro. Si ese correo no tiene cuenta, no se manda nada. Tres pedidos por correo cada 15 minutos como mucho.
+
 ## Cómo funciona un pedido
 
 Son las reglas que el vecino y la casera leen en `https://www.caserita.shop/reglas`:
@@ -81,6 +90,7 @@ Son las reglas que el vecino y la casera leen en `https://www.caserita.shop/regl
 - **Para reservar con QR tiene que faltar media hora o más** para que termine el recojo. Con menos tiempo, solo efectivo. Quien ya reservó en efectivo puede cambiar a QR hasta el final, por ejemplo si llegó al puesto sin billetes.
 - **Con QR el celular es obligatorio**, porque es la única forma de devolver el dinero.
 - **Pagó y no vino:** no se devuelve y a la casera se le paga igual.
+- **Efectivo: el negocio marca si vino.** Al terminar el horario, cada pedido en efectivo le pregunta «¿Vino a recogerlo?». Tiene un día para tocar «No vino»; si no marca nada, **cuenta como vendido** y paga su comisión. Si marca «No vino», al vecino le llega un aviso y en su pedido responde «Sí, lo recogí» o «No fui». Si dice que sí, cuenta como venta y llega a Telegram **EL CLIENTE DICE QUE SÍ LO RECOGIÓ**, con un botón para dejarlo como «No vino» si el equipo le cree al negocio. En `/cuentas` se ve cuántos «No vino» y cuántos reclamos tuvo cada negocio en 30 días: si se repiten, conviene preguntar.
 - **La casera no lo tiene:** toca "No lo tengo". Al vecino se le devuelve todo, a ella no se le paga y el producto sale de la venta.
 - **Máximo tres pedidos sin pagar** por vecino, para que nadie aparte de más.
 - **El descuento no se inventa.** Solo sale si la casera escribe cuánto cuesta normalmente.
@@ -117,10 +127,16 @@ En `https://www.caserita.shop/cuentas` (pide la clave de administrador, `CASERIT
 
 La casera ve su propia cuenta en "Lo publicado hoy y mi cuenta".
 
+## Cuentas de los vecinos
+
+- Entran con Google o con correo y contraseña, solo cuando van a pedir. Mirar no pide cuenta.
+- Quien olvidó su contraseña la recupera por correo (punto 6).
+- En Perfil, **Borrar mi cuenta** (o **Borrar mis datos**, si pidió sin cuenta) borra su nombre, su celular, su correo y su cuenta, y apaga sus avisos. Sus pedidos quedan, sin sus datos ni su nota, para las cuentas con los negocios. No deja borrar si tiene un pedido por recoger o si se le debe una devolución.
+
 ## Para el administrador
 
 - `https://www.caserita.shop/api/admin/reservas?clave=CASERITA_SECRETO` lista todos los pedidos (JSON).
-- `https://www.caserita.shop/api/salud` dice si la base y Telegram están configurados.
+- `https://www.caserita.shop/api/salud` dice si la base, Telegram, PagosYa y el correo están configurados.
 
 ## Cómo correrlo en la computadora
 
@@ -139,6 +155,7 @@ Para probar Telegram en local, crear `caserita-app/.env` con las variables del `
 ## Archivos nuevos
 
 - `api/index.ts`: la función de Vercel. Todo `/api/*` entra por aquí.
+- `server/correo.ts`: correos con Resend (el de la contraseña). `src/pages/NuevaClave.tsx`: la página del enlace.
 - `server/avisos.ts`: avisos al celular (cifrado RFC 8291 y firma RFC 8292). `src/lib/avisos.ts` y `src/components/Avisos.tsx`: activarlos en la app. `public/actualizar.js`: los muestra aunque la app esté cerrada.
 - `server/pagosya.ts`: conexión con PagosYa. `src/components/PanelQrAutomatico.tsx`: la pantalla del QR por pedido.
 - `src/lib/horarios.ts` y `src/data/precios.ts`: las reglas de horario, precio y comisión. Las usan la app, la API y el modo demo.

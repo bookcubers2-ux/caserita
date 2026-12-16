@@ -152,11 +152,17 @@ function liberarSinPagar() {
   }
 }
 
+/** Igual que el servidor: en efectivo, un día después del recojo para marcar «No vino». */
+const MARCAR_NO_VINO_MS = 24 * 3_600_000
+
 function armar(r: ReservaInterna, conCliente = false): ReservaConBolsa {
+  const faltaMarcar = sinRecoger(r) && r.metodoPago === 'efectivo' && r.estadoPago !== 'pagado'
   return {
     ...r,
     estado: sinRecoger(r) ? 'sin_recoger' : r.estado,
     pagarHasta: esperaPago(r) ? limiteDePago(r) : undefined,
+    marcarHasta: faltaMarcar ? bolsaDe(r).cierraEn + MARCAR_NO_VINO_MS : undefined,
+    responderHasta: r.estado === 'no_vino' && !r.clienteDijo ? r.actualizadaEn + 7 * 86_400_000 : undefined,
     cliente: conCliente ? datosCliente() : undefined,
     bolsa: armarBolsa(bolsaDe(r)),
   }
@@ -490,6 +496,27 @@ export async function rechazarPedido(id: string): Promise<ReservaConBolsa> {
   bolsaDe(r).quitada = true
   guardar()
   return armar(r, true)
+}
+
+export async function noVinoPedido(id: string): Promise<ReservaConBolsa> {
+  const r = pedidoDelNegocio(id)
+  if (!sinRecoger(r) || r.metodoPago !== 'efectivo') throw new ErrorApi('Todavía es su horario de recojo: espera a que termine', 409)
+  r.estado = 'no_vino'
+  r.actualizadaEn = Date.now()
+  guardar()
+  return armar(r, true)
+}
+
+export async function responderRecogio(id: string, si: boolean): Promise<ReservaConBolsa> {
+  const r = buscar(id)
+  if (r.estado !== 'no_vino' || r.clienteDijo) throw new ErrorApi('Este pedido ya no se puede cambiar', 409)
+  r.clienteDijo = si ? 'si' : 'no'
+  if (si) {
+    r.estado = 'entregada'
+    r.estadoPago = 'pagado'
+  }
+  guardar()
+  return armar(r)
 }
 
 export async function getMiCuenta(): Promise<MiCuenta> {

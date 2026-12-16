@@ -80,8 +80,9 @@ type Paso = 'correo' | 'entrar' | 'crear'
  * según tenga cuenta o no, se pide la contraseña o se crea la cuenta con nombre y contraseña.
  */
 function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: (aviso?: string) => void }) {
-  const { entrarConCorreo } = useStore()
+  const { entrarConCorreo, entrada } = useStore()
   const [paso, setPaso] = useState<Paso>('correo')
+  const [enlace, setEnlace] = useState<'mandando' | 'listo' | null>(null)
   const [correo, setCorreo] = useState('')
   const [clave, setClave] = useState('')
   const [nombre, setNombre] = useState(() => datosCliente().nombre)
@@ -92,6 +93,20 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: (avis
     setPaso(p)
     setClave('')
     setError(aviso)
+    setEnlace(null)
+  }
+
+  /** Le llega un enlace a su correo para crear otra contraseña, sin depender de nadie. */
+  const pedirEnlace = async () => {
+    setError('')
+    setEnlace('mandando')
+    try {
+      await api.pedirEnlaceClave(correo)
+      setEnlace('listo')
+    } catch (e) {
+      setEnlace(null)
+      setError(mensajeDe(e, 'No pudimos mandar el correo. Inténtalo de nuevo.'))
+    }
   }
 
   const enviar = async (e: FormEvent) => {
@@ -188,7 +203,20 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: (avis
         {enviando ? 'Un momento…' : paso === 'correo' ? 'Continuar' : paso === 'entrar' ? 'Entrar' : 'Crear cuenta'}
       </Button>
 
-      {paso === 'entrar' && WHATSAPP_CASERITA && (
+      {paso === 'entrar' && entrada.recuperar && enlace === 'listo' && (
+        <p role="status" className="rounded-2xl bg-brand-soft p-3 text-center text-sm font-bold text-brand-dark">
+          Te mandamos un enlace a tu correo. Si no llega, revisa Spam.
+        </p>
+      )}
+      {paso === 'entrar' && entrada.recuperar && enlace !== 'listo' && (
+        <p className="text-center text-sm">
+          <button type="button" onClick={() => void pedirEnlace()} disabled={enlace === 'mandando'} className={ENLACE}>
+            {enlace === 'mandando' ? 'Mandando…' : '¿Olvidaste tu contraseña?'}
+          </button>
+        </p>
+      )}
+      {/* Sin servicio de correo, el equipo da una provisoria por WhatsApp. */}
+      {paso === 'entrar' && !entrada.recuperar && WHATSAPP_CASERITA && (
         <p className="text-center text-sm">
           <a href={olvido} target="_blank" rel="noopener noreferrer" className={ENLACE}>
             ¿Olvidaste tu contraseña?

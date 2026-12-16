@@ -92,7 +92,7 @@ function Tarjeta({ c, pct, onSaldar }: { c: CuentaCasera; pct: number; onSaldar:
         </>
       )}
 
-      {(c.sinRecoger > 0 || c.porEntregar > 0 || c.porRevisar > 0) && (
+      {(c.sinRecoger > 0 || c.porEntregar > 0 || c.porRevisar > 0 || c.noVino > 0 || c.reclamos > 0) && (
         <ul className="space-y-1.5 text-sm text-muted-foreground">
           {c.sinRecoger > 0 && (
             <li>Ya suma {plural(c.sinRecoger, 'pedido pagado que el vecino no vino', 'pedidos pagados que nadie vino')} a recoger.</li>
@@ -104,6 +104,14 @@ function Tarjeta({ c, pct, onSaldar }: { c: CuentaCasera; pct: number; onSaldar:
             <li className="flex gap-2 font-semibold text-ambar-ink">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               {plural(c.porRevisar, 'pedido entregado', 'pedidos entregados')} sin pago confirmado. Mira tu banco y responde en Telegram.
+            </li>
+          )}
+          {/* El efectivo marcado «No vino» no paga comisión: si se repite mucho, conviene preguntar. */}
+          {c.noVino > 0 && <li>En 30 días marcó «No vino» en {plural(c.noVino, 'pedido en efectivo', 'pedidos en efectivo')}.</li>}
+          {c.reclamos > 0 && (
+            <li className="flex gap-2 font-semibold text-ambar-ink">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              {plural(c.reclamos, 'cliente dice', 'clientes dicen')} que sí lo recogió en 30 días.
             </li>
           )}
         </ul>

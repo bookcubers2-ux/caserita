@@ -15,6 +15,7 @@ const SI_COMPRAS: Regla[] = [
   ['Si eliges QR', `Tienes ${MINUTOS_PARA_PAGAR} minutos para pagar. Si no pagas, el pedido se cancela solo y la comida vuelve a la venta.`],
   ['Si no puedes ir', 'Cancela en la app lo antes posible, así otra persona aprovecha la comida. Puedes hacerlo hasta que termine el horario de recojo. Un pedido que ya pagaste no se puede cancelar.'],
   ['Si pagaste y no vas', 'El dinero no se devuelve: el negocio te guardó la comida y ya no pudo venderla.'],
+  ['Si el negocio dice que no fuiste', 'Te preguntamos en la app. Si sí lo recogiste, tócalo ahí.'],
   ['Si el negocio no tiene tu pedido', 'Te devolvemos todo. Te escribimos por WhatsApp para pedirte tu QR.'],
 ]
 
@@ -27,6 +28,7 @@ const SI_VENDES: Regla[] = [
   ['Publica solo lo de hoy', 'Comida del día y en buen estado, con la hora en la que de verdad vas a estar atendiendo.'],
   ['Guarda lo reservado', 'Hasta que termine tu hora de recojo. Si el cliente ya pagó con QR y no viene, esa venta se te paga igual.'],
   ['Si ya no lo tienes', 'Toca «No lo tengo» en ese pedido. Al cliente se le devuelve todo y esa venta no se te paga.'],
+  ['Efectivo: marca si vino', 'Al terminar tu hora, cada pedido en efectivo pregunta «¿Vino a recogerlo?». Tienes un día para tocar «No vino»; si no marcas nada, cuenta como vendido. Al cliente se le pregunta: si dice que sí lo recogió, cuenta como venta.'],
   ['Cuánto recibes', `De cada venta, el ${100 - COMISION_PCT} % es tuyo y el ${COMISION_PCT} % es de Caserita. Publicar no cuesta nada, y lo que no se vende no se cobra ni se paga.`],
   ['Cómo se te paga', 'Lo que los clientes pagaron con QR lo recibe Caserita y te lo transfiere, ya descontada la comisión. De lo que cobraste en efectivo, le pasas a Caserita su parte.'],
   ['Los datos del cliente', 'Ves su nombre y su celular solo para entregarle el pedido. No los uses para otra cosa.'],

@@ -8,6 +8,10 @@ interface Explicacion {
   detalle: string
 }
 
+/** El negocio marcó «No vino» y el vecino todavía puede decir que sí lo recogió. */
+export const puedeResponder = (r: Reserva) =>
+  r.estado === 'no_vino' && !r.clienteDijo && Boolean(r.responderHasta) && Date.now() < r.responderHasta!
+
 /** En qué quedó un pedido, dicho para el vecino. Se lee igual en la lista y en la ficha. */
 export function explicarPedido(r: Reserva): Explicacion {
   const e = segunEstado(r)
@@ -33,6 +37,13 @@ function segunEstado(r: Reserva): Explicacion {
           r.estadoPago === 'pagado'
             ? 'El horario ya terminó. El negocio te lo guardó, por eso el dinero no se devuelve.'
             : 'El horario ya terminó. Si otro día no puedes ir, cancela antes: así otro vecino aprovecha la comida.',
+      }
+    case 'no_vino':
+      if (puedeResponder(r)) return { corto: '¿Lo recogiste?', titulo: '¿Recogiste tu pedido?', detalle: 'El negocio dice que no fuiste.' }
+      return {
+        corto: 'Sin recoger',
+        titulo: 'No recogiste tu pedido',
+        detalle: 'Si otro día no puedes ir, cancela antes: así otro vecino aprovecha la comida.',
       }
     case 'cancelada':
       if (r.canceladaPor === 'casera') return { corto: 'Cancelado', titulo: 'El negocio ya no tiene tu pedido', detalle: 'No vayas a recogerlo.' }

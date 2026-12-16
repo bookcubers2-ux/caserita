@@ -1184,6 +1184,178 @@ const antesDeApagar = recibidos(delVecino).length
 const p4 = await reservar25(majadito)
 espera(Boolean(p4.codigo), 'sigue pudiendo pedir')
 espera((await api('PATCH', `/vendedor/pedidos/${p4.id}/no-tengo`, undefined, tokenAviso2)).status === 200 && recibidos(delVecino).length === antesDeApagar, 'y aunque el negocio cancele, ya no le llega nada')
+
+console.log('26. olvidó su contraseña: le llega un enlace a su correo')
+type Carta = { from: string; to: string[]; subject: string; text: string; html: string }
+const correos: Carta[] = []
+let claveResend = ''
+let resendCaido = false
+const fetchSinResend = globalThis.fetch
+globalThis.fetch = (async (entradaUrl: string, init: RequestInit = {}) => {
+  if (String(entradaUrl) !== 'https://api.resend.com/emails') return fetchSinResend(entradaUrl, init)
+  if (resendCaido) return new Response('{"message":"caído"}', { status: 500 })
+  claveResend = new Headers(init.headers).get('authorization') ?? ''
+  correos.push(JSON.parse(String(init.body)) as Carta)
+  return new Response('{"id":"correo-1"}', { status: 200 })
+}) as typeof fetch
+const red26 = { 'x-real-ip': '10.0.0.26' }
+const correo26 = (paso: string, datos: Record<string, unknown>, navegador = 'nav-olvido-x', ip = red26) =>
+  api('POST', `/correo/${paso}`, datos, { 'x-cliente-id': navegador, ...ip })
+const entrada26 = async () => ((await api('GET', '/pagos')).cuerpo as { entrada: Record<string, string> }).entrada
+espera(!(await entrada26()).recuperar && (await correo26('olvido', { correo: 'olga@correo.prueba' })).status === 503, 'sin Resend no se ofrece el correo: sigue el WhatsApp')
+process.env.RESEND_API_KEY = 're_prueba'
+espera((await entrada26()).recuperar === 'si', 'con Resend, «¿Olvidaste tu contraseña?» manda un correo')
+const olga = (await correo26('crear', { correo: 'olga@correo.prueba', clave: 'tamarindo26', nombre: 'Olga' }, 'nav-olga-1')).cuerpo as Abierta
+espera((await correo26('olvido', { correo: 'olga@' })).status === 400, 'un correo mal escrito no se acepta')
+espera((await correo26('olvido', { correo: 'nadie26@correo.prueba' })).status === 204 && correos.length === 0, 'a un correo sin cuenta no se le manda nada')
+for (let i = 0; i < 10; i++) await correo26('entrar', { correo: 'olga@correo.prueba', clave: `adivina${i}xx` }, 'nav-ladron-26', { 'x-real-ip': '10.0.0.226' })
+espera((await correo26('entrar', { correo: 'olga@correo.prueba', clave: 'tamarindo26' }, 'nav-olga-2')).status === 429, 'alguien probó contraseñas y la cuenta quedó frenada')
+espera((await correo26('olvido', { correo: ' Olga@Correo.Prueba ' }, 'nav-olga-2')).status === 204 && correos.length === 1, 'pide el enlace y le llega un correo')
+const carta = correos[0]
+const enlace26 = /https:\/\/www\.caserita\.shop\/nueva-clave#([\w-]{40,})/.exec(carta.html)
+espera(
+  carta.to.join() === 'olga@correo.prueba' && carta.from === 'Caserita <avisos@caserita.shop>' && carta.subject === 'Tu nueva contraseña de Caserita' && claveResend === 'Bearer re_prueba',
+  'a su correo, desde avisos@caserita.shop',
+)
+espera(Boolean(enlace26) && carta.text.includes(enlace26?.[0] ?? '-'), 'con un botón, y el enlace escrito por si el correo no muestra botones')
+const token26 = enlace26?.[1] ?? ''
+const guardado26 = await unaFila<{ token: string }>('SELECT token FROM recuperaciones WHERE sub = $1', ['olga@correo.prueba'])
+espera(Boolean(guardado26?.token) && guardado26?.token !== token26 && !guardado26?.token.includes(token26), 'en la base queda la huella del enlace, no el enlace')
+espera((await correo26('nueva', { token: token26, clave: 'corta' }, 'nav-olga-2')).status === 400, 'la nueva también necesita 8 o más')
+espera((await correo26('nueva', { token: 'inventado-inventado-inventado-inventado', clave: 'membrillo27' }, 'nav-olga-2')).status === 410, 'un enlace inventado no sirve')
+const nueva26 = await correo26('nueva', { token: token26, clave: 'membrillo27' }, 'nav-olga-2')
+espera(
+  nueva26.status === 200 && (nueva26.cuerpo as Abierta).clienteId === olga.clienteId && (nueva26.cuerpo as Abierta).correo === 'olga@correo.prueba',
+  'con el enlace pone la nueva y queda adentro de su cuenta',
+)
+espera((await correo26('nueva', { token: token26, clave: 'otraclave28' }, 'nav-olga-3')).status === 410, 'el enlace sirve una sola vez')
+espera((await correo26('entrar', { correo: 'olga@correo.prueba', clave: 'tamarindo26' }, 'nav-olga-3')).status === 401, 'la vieja ya no sirve')
+espera((await correo26('entrar', { correo: 'olga@correo.prueba', clave: 'membrillo27' }, 'nav-olga-3')).status === 200, 'y con la nueva entra al toque, aunque la cuenta estaba frenada')
+await correo26('olvido', { correo: 'olga@correo.prueba' }, 'nav-olga-3')
+const token26b = /nueva-clave#([\w-]+)/.exec(correos.at(-1)?.html ?? '')?.[1] ?? ''
+pasan(61 * 60)
+espera(Boolean(token26b) && (await correo26('nueva', { token: token26b, clave: 'membrillo28' }, 'nav-olga-3')).status === 410, 'pasada una hora, el enlace vence')
+const pedidos26: number[] = []
+for (let i = 0; i < 4; i++) pedidos26.push((await correo26('olvido', { correo: 'olga@correo.prueba' }, 'nav-olga-3')).status)
+espera(pedidos26.slice(0, 3).every((s) => s === 204) && pedidos26[3] === 429, 'como mucho 3 correos cada 15 minutos a una misma cuenta')
+pasan(16 * 60)
+resendCaido = true
+espera((await correo26('olvido', { correo: 'olga@correo.prueba' }, 'nav-olga-3')).status === 502, 'si Resend falla, la app lo dice en vez de quedarse callada')
+resendCaido = false
+globalThis.fetch = fetchSinResend
+delete process.env.RESEND_API_KEY
+
+console.log('27. borrar mi cuenta')
+const { q: consulta } = await import('./db.js')
+const red27 = { 'x-real-ip': '10.0.0.27' }
+const berta = { 'x-cliente-id': 'nav-berta-1', ...red27 }
+espera((await api('POST', '/correo/crear', { correo: 'berta@correo.prueba', clave: 'frambuesa26', nombre: 'Berta' }, berta)).status === 200, 'Berta tiene cuenta')
+const almuerzo27 = (await publicar('15:00-16:00', { titulo: 'Sopa de fideo' })).id
+const pedido27 = (await api('POST', '/reservas', { bolsaId: almuerzo27, metodoPago: 'efectivo', nombre: 'Berta', telefono: '70027027', nota: 'Soy Berta, llego 15:30' }, berta)).cuerpo as { id: string }
+await suscribir(celular('berta-27'), 'pedidos', berta)
+const borrar27 = (quien: Record<string, string>) => api('DELETE', '/cuenta', undefined, quien)
+const r27a = await borrar27(berta)
+espera(r27a.status === 409 && error(r27a).includes('pedido por recoger'), 'con un pedido por recoger no se borra')
+await api('DELETE', `/reservas/${pedido27.id}`, undefined, berta)
+await consulta(`INSERT INTO devoluciones (id, reserva_id, monto, motivo, creada_en) VALUES ('dev-27', $1, 14, 'prueba', $2)`, [pedido27.id, Date.now()])
+const r27b = await borrar27(berta)
+espera(r27b.status === 409 && error(r27b).includes('devolución'), 'si le debemos una devolución, tampoco: primero se la damos')
+await consulta(`UPDATE devoluciones SET devuelta_en = $1 WHERE id = 'dev-27'`, [Date.now()])
+espera((await borrar27(berta)).status === 204, 'después sí se borra')
+const cliente27 = await unaFila<{ nombre: string; telefono: string }>('SELECT nombre, telefono FROM clientes WHERE id = $1', ['nav-berta-1'])
+const pedidoBorrado = await unaFila<{ nota: string | null; estado: string }>('SELECT nota, estado FROM reservas WHERE id = $1', [pedido27.id])
+espera(
+  cliente27?.nombre === '' && cliente27?.telefono === '' && pedidoBorrado?.nota === null && pedidoBorrado?.estado === 'cancelada',
+  'se borran su nombre, su celular y su nota; el pedido queda para las cuentas',
+)
+espera(
+  !(await unaFila('SELECT 1 AS x FROM cuentas WHERE sub = $1', ['berta@correo.prueba'])) && !(await unaFila('SELECT 1 AS x FROM avisos WHERE cliente_id = $1', ['nav-berta-1'])),
+  'su cuenta y sus avisos ya no existen',
+)
+espera((await api('POST', '/correo/entrar', { correo: 'berta@correo.prueba', clave: 'frambuesa26' }, { 'x-cliente-id': 'nav-berta-2', ...red27 })).status === 401, 'con su contraseña ya no entra nadie')
+espera((await api('POST', '/correo/crear', { correo: 'berta@correo.prueba', clave: 'arandano27', nombre: 'Berta' }, { 'x-cliente-id': 'nav-berta-3', ...red27 })).status === 200, 'y el correo queda libre para empezar de cero')
+const invitado = { 'x-cliente-id': 'nav-invitado-27', ...red27 }
+const pedidoInvitado = (await api('POST', '/reservas', { bolsaId: almuerzo27, metodoPago: 'efectivo', nombre: 'Iván', telefono: '70027028' }, invitado)).cuerpo as { id: string }
+await api('DELETE', `/reservas/${pedidoInvitado.id}`, undefined, invitado)
+espera(
+  (await borrar27(invitado)).status === 204 && (await unaFila<{ nombre: string }>('SELECT nombre FROM clientes WHERE id = $1', ['nav-invitado-27']))?.nombre === '',
+  'quien pidió sin cuenta también puede borrar sus datos',
+)
+
+console.log('28. efectivo: el negocio marca si vino')
+const negocio28 = (await crear({ nombre: 'Fonda Efectivo', telefono: '76500028' })).cuerpo as Casera
+const token28 = { 'x-vendedor-token': ((await entra(negocio28.codigo, '10.0.0.28')).cuerpo as { token: string }).token }
+const celNegocio28 = celular('negocio-28')
+await suscribir(celNegocio28, 'negocio', token28)
+const pique = (await publicar('17:00-18:00', { titulo: 'Pique macho' }, token28)).id
+const vecino28 = (letra: string) => ({ 'x-cliente-id': `vecino-28-${letra}`, 'x-real-ip': '10.0.0.28' })
+const pedir28 = async (letra: string) =>
+  ((await api('POST', '/reservas', { bolsaId: pique, metodoPago: 'efectivo', nombre: `Vecino ${letra}`, telefono: '70028028' }, vecino28(letra))).cuerpo as { id: string }).id
+const a28 = await pedir28('a')
+const b28 = await pedir28('b')
+const c28 = await pedir28('c')
+const d28 = await pedir28('d')
+const e28 = await pedir28('e')
+const celA28 = celular('vecino-28-a')
+await suscribir(celA28, 'pedidos', vecino28('a'))
+type P28 = { id: string; estado: string; estadoPago: string; marcarHasta?: number; clienteDijo?: string; sinMarcar?: boolean; responderHasta?: number }
+const panel28 = async (id: string) => ((await api('GET', '/vendedor/pedidos', undefined, token28)).cuerpo as P28[]).find((x) => x.id === id)
+const suyo28 = async (id: string, letra: string) => (await api('GET', `/reservas/${id}`, undefined, vecino28(letra))).cuerpo as P28
+const noVino28 = (id: string) => api('PATCH', `/vendedor/pedidos/${id}/no-vino`, undefined, token28)
+const recogi28 = (id: string, letra: string, si: unknown) => api('POST', `/reservas/${id}/recogi`, { si }, vecino28(letra))
+const cuenta28 = async () => (await cuentaDe(negocio28.id)) as (Cuenta & { noVino: number; reclamos: number }) | undefined
+
+const temprano = await noVino28(a28)
+espera(temprano.status === 409 && error(temprano).includes('horario'), 'mientras es su horario todavía puede venir: no se marca «No vino»')
+irA('18:00', 16)
+const a28panel = await panel28(a28)
+espera(a28panel?.estado === 'sin_recoger' && a28panel?.marcarHasta === Date.parse('2027-01-17T18:00:00-04:00'), 'al terminar, el negocio ve «¿Vino a recogerlo?» y tiene un día para marcar')
+espera((await api('PATCH', `/vendedor/pedidos/${c28}/entregar`, undefined, token28)).status === 200, '«Sí vino»: se entrega como siempre')
+const antes28 = await cuenta28()
+espera(antes28?.ventasEfectivo === 14 && antes28.pedidos.includes(c28) && !antes28.pedidos.includes(b28), 'suma el que vino; los que faltan marcar, todavía no')
+const marcado = await noVino28(a28)
+espera(marcado.status === 200 && (marcado.cuerpo as P28).estado === 'no_vino', 'el negocio marca «No vino»')
+espera(
+  ultimo(celA28)?.titulo === '¿Recogiste tu pedido?' && Boolean(ultimo(celA28)?.texto.includes('Fonda Efectivo')) && ultimo(celA28)?.url === `/reserva/${a28}`,
+  'al vecino le llega la pregunta al celular',
+)
+espera((await noVino28(a28)).status === 409 && (await noVino28(c28)).status === 409, 'no se marca dos veces, ni uno ya entregado')
+const a28suyo = await suyo28(a28, 'a')
+espera(a28suyo.estado === 'no_vino' && Boolean(a28suyo.responderHasta) && !a28suyo.clienteDijo, 'el vecino ve la pregunta en su pedido')
+espera((await recogi28(a28, 'b', true)).status === 404, 'solo responde el dueño del pedido')
+espera((await recogi28(a28, 'a', 'si')).status === 400, 'la respuesta es sí o no')
+const telegram28 = avisos.length
+const dijoSi = await recogi28(a28, 'a', true)
+espera(dijoSi.status === 200 && (dijoSi.cuerpo as P28).estado === 'entregada' && (dijoSi.cuerpo as P28).clienteDijo === 'si', '«Sí, lo recogí»: cuenta como venta')
+espera(
+  avisos.length === telegram28 + 1 && Boolean(avisos.at(-1)?.includes('EL CLIENTE DICE QUE SÍ LO RECOGIÓ')) && botones.at(-1) === `novino_${a28}`,
+  'al equipo le llega por Telegram, con un botón para revertirlo',
+)
+espera(Boolean(ultimo(celNegocio28)?.texto.includes('dice que sí lo recogió')), 'y el negocio se entera')
+espera((await recogi28(a28, 'a', false)).status === 409, 'la respuesta ya no se cambia')
+const con28 = await cuenta28()
+espera(Boolean(con28?.pedidos.includes(a28)) && con28?.ventasEfectivo === 28 && con28?.reclamos === 1, 'en las cuentas suma, y queda anotado el reclamo')
+await tocar(`novino_${a28}`)
+const vuelto28 = await panel28(a28)
+const sin28 = await cuenta28()
+espera(vuelto28?.estado === 'no_vino' && !sin28?.pedidos.includes(a28) && sin28?.ventasEfectivo === 14, 'si el equipo le cree al negocio, vuelve a «No vino» y deja de sumar')
+espera((await noVino28(d28)).status === 200 && (await recogi28(d28, 'd', false)).status === 200 && (await suyo28(d28, 'd')).clienteDijo === 'no', '«No fui»: queda así y no suma')
+espera((await noVino28(e28)).status === 200 && (await cuenta28())?.noVino === 3, 'las cuentas muestran cuántos «No vino» marcó el negocio')
+const b28antes = await panel28(b28)
+espera(b28antes?.estado === 'sin_recoger' && Boolean(b28antes?.marcarHasta), 'el que no marcó sigue preguntando')
+irA('17:59', 17)
+espera((await panel28(b28))?.estado === 'sin_recoger', 'hasta el día siguiente a la misma hora')
+irA('18:01', 17)
+const b28despues = await panel28(b28)
+espera(b28despues?.estado === 'entregada' && b28despues?.estadoPago === 'pagado' && b28despues?.sinMarcar === true, 'pasado un día sin marcar, cuenta como vendido')
+espera(Boolean((await cuenta28())?.pedidos.includes(b28)) && (await noVino28(b28)).status === 409, 'suma en su cuenta y ya no se puede marcar «No vino»')
+espera((await suyo28(b28, 'b')).estado === 'entregada', 'el vecino lo ve cerrado')
+irA('18:01', 23)
+const e28suyo = await suyo28(e28, 'e')
+espera(
+  (await recogi28(e28, 'e', true)).status === 409 && Boolean(e28suyo.responderHasta) && (e28suyo.responderHasta ?? 0) < Date.now(),
+  'el vecino tiene una semana para responder',
+)
 globalThis.fetch = fetchSinBuzon
 
 process.env.DATABASE_URL = 'postgres://no-se-usa'

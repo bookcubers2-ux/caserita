@@ -170,6 +170,17 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
     creado_en BIGINT NOT NULL, usado_en BIGINT NOT NULL DEFAULT 0
   )`)
   await run(`CREATE INDEX IF NOT EXISTS idx_avisos_cliente ON avisos(cliente_id)`)
+  // Enlaces para crear una contraseña nueva. Se guarda la huella del enlace, no el enlace:
+  // quien lea la base no puede usarlos. Sirven una vez y por una hora.
+  await run(`CREATE TABLE IF NOT EXISTS recuperaciones (
+    token TEXT PRIMARY KEY, sub TEXT NOT NULL, creada_en BIGINT NOT NULL, vence_en BIGINT NOT NULL, usada_en BIGINT
+  )`)
+  await run(`CREATE INDEX IF NOT EXISTS idx_recuperaciones_sub ON recuperaciones(sub)`)
+  // Efectivo: 'no_vino' es un estado más del pedido (lo marca el negocio). cliente_dijo = lo que
+  // respondió el cliente a eso ('si' lo recogió, 'no'). sin_marcar = contó como vendido porque
+  // el negocio no marcó nada a tiempo.
+  await run(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cliente_dijo TEXT`)
+  await run(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS sin_marcar BOOLEAN NOT NULL DEFAULT FALSE`)
   await run(`CREATE INDEX IF NOT EXISTS idx_avisos_vendedor ON avisos(vendedor_id)`)
 
   // Los de 4 números estuvieron a la vista en el repositorio, y los de 6 se pueden adivinar probando

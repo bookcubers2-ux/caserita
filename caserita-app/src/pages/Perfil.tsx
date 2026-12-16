@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { ChevronRight, CircleHelp, Download, Heart, KeyRound, ListChecks, LogOut, MapPin, Phone, ScrollText, Share2, Store, UserRound } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { cambiarDemo, enDemo } from '../lib/almacen'
@@ -14,7 +15,7 @@ import { ComoInstalar, FilaAvisos } from '../components/Avisos'
 import HojaIngreso from '../components/Ingreso'
 import HojaClave from '../components/HojaClave'
 import Logotipo from '../components/Logotipo'
-import { Button, Casillero, Enlace } from '../components/ui'
+import { Button, Casillero, Enlace, GhostButton } from '../components/ui'
 
 const OPCION = 'tap flex min-h-14 w-full items-center gap-3 border-b border-border px-4 text-left text-base font-semibold text-ink last:border-b-0 hover:bg-surface'
 
@@ -111,6 +112,54 @@ function HojaDatos({ onCerrar }: { onCerrar: () => void }) {
   )
 }
 
+/**
+ * Borrar la cuenta, como en las apps grandes: abajo, discreto y con una pregunta antes. Los
+ * pedidos pasados quedan para las cuentas de los negocios, pero sin su nombre ni su celular.
+ */
+function HojaBorrar({ onCerrar }: { onCerrar: () => void }) {
+  const { cuenta, borrarMiCuenta, mostrarToast } = useStore()
+  const navigate = useNavigate()
+  const [borrando, setBorrando] = useState(false)
+  const [error, setError] = useState('')
+
+  const borrar = async () => {
+    setBorrando(true)
+    setError('')
+    try {
+      await borrarMiCuenta()
+      mostrarToast(cuenta ? 'Tu cuenta se borró' : 'Tus datos se borraron')
+      onCerrar()
+      navigate('/', { replace: true })
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'No se pudo borrar. Intenta de nuevo')
+      setBorrando(false)
+    }
+  }
+
+  return (
+    <Hoja titulo={cuenta ? '¿Borrar tu cuenta?' : '¿Borrar tus datos?'} onCerrar={onCerrar}>
+      <div className="space-y-4">
+        <p className="text-base text-ink">
+          {cuenta ? 'Se borran tu nombre, tu celular y tu correo.' : 'Se borran tu nombre y tu celular.'} No se puede deshacer.
+        </p>
+        {error && (
+          <p role="alert" className="rounded-2xl bg-ambar-soft p-3 text-sm font-bold text-ambar-ink">
+            {error}
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <GhostButton onClick={() => void borrar()} disabled={borrando} className="!text-destructive">
+            {borrando ? 'Borrando…' : 'Sí, borrar'}
+          </GhostButton>
+          <Button onClick={onCerrar} disabled={borrando}>
+            Cancelar
+          </Button>
+        </div>
+      </div>
+    </Hoja>
+  )
+}
+
 export default function Perfil() {
   const { mostrarToast, sesion, cuenta, salir } = useStore()
   const { lugar, abrirSelector } = useLugar()
@@ -120,6 +169,8 @@ export default function Perfil() {
   const [comoInstalar, setComoInstalar] = useState(false)
   const [cambiandoClave, setCambiandoClave] = useState(false)
   const [editando, setEditando] = useState(false)
+  const [borrando, setBorrando] = useState(false)
+  const tieneDatos = Boolean(cuenta || usuario.nombre || usuario.telefono)
 
   useTitulo('Mi perfil · Caserita', 'Tus datos para recoger, tus negocios favoritos y lo que llevas rescatado.')
 
@@ -240,6 +291,16 @@ export default function Perfil() {
             <ChevronRight className="size-5 shrink-0" aria-hidden />
           </Enlace>
 
+          {tieneDatos && (
+            <button
+              type="button"
+              onClick={() => setBorrando(true)}
+              className="tap mx-auto block min-h-11 px-3 text-sm font-semibold text-muted-foreground underline underline-offset-4"
+            >
+              {cuenta ? 'Borrar mi cuenta' : 'Borrar mis datos'}
+            </button>
+          )}
+
           {/* La demostración solo se abre con su enlace y ya no tiene franja: esta es su salida. */}
           {enDemo && (
             <button
@@ -261,6 +322,7 @@ export default function Perfil() {
       {editando && <HojaDatos onCerrar={() => setEditando(false)} />}
       {cambiandoClave && <HojaClave onCerrar={() => setCambiandoClave(false)} />}
       {comoInstalar && <ComoInstalar onCerrar={() => setComoInstalar(false)} />}
+      {borrando && <HojaBorrar onCerrar={() => setBorrando(false)} />}
     </div>
   )
 }

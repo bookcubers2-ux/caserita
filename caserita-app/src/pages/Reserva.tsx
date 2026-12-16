@@ -7,7 +7,7 @@ import { useSondeo, useStore } from '../store'
 import { useLugar } from '../lugar'
 import { celularDe, enlaceWhatsApp } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
-import { explicarPedido } from '../lib/explicarPedido'
+import { explicarPedido, puedeResponder } from '../lib/explicarPedido'
 import { textoDistancia } from '../lib/geo'
 import { comoLlegar, queLleva } from '../lib/producto'
 import { useTitulo } from '../lib/useTitulo'
@@ -45,12 +45,13 @@ function mensajeDelPedido(r: ReservaConBolsa): string {
 }
 
 function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean }) {
-  const { qrAutomatico, cancelarReserva, mostrarToast } = useStore()
+  const { qrAutomatico, cancelarReserva, mostrarToast, responderRecogio } = useStore()
   const { lugar, distanciaA } = useLugar()
   const [pagando, setPagando] = useState(false)
   // Desde el aviso «¿Qué tal estuvo?» del inicio o de Mis pedidos, la hoja de estrellas se abre sola.
   const [calificando, setCalificando] = useState(() => new URLSearchParams(window.location.search).has('calificar'))
   const [preguntando, setPreguntando] = useState<'cancelar' | null>(null)
+  const [respondiendo, setRespondiendo] = useState(false)
 
   const bolsa = reserva.bolsa!
   const { vendedor } = bolsa
@@ -64,6 +65,19 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
   const enPie = entregada || porRecoger
   const seCayo = reserva.estado === 'cancelada' || reserva.estado === 'vencida'
   const km = distanciaA(vendedor)
+  // Pagaba en efectivo y el negocio dice que no vino: se le pregunta a él.
+  const preguntaRecogio = puedeResponder(reserva)
+
+  const responder = async (si: boolean) => {
+    setRespondiendo(true)
+    try {
+      await responderRecogio(reserva.id, si)
+      mostrarToast('Gracias por avisar')
+    } catch {
+      // El aviso del error ya salió.
+    }
+    setRespondiendo(false)
+  }
 
   const cancelar = () => cancelarReserva(reserva.id).then(() => mostrarToast('Pedido cancelado. La comida volvió a la venta'))
 
@@ -90,6 +104,17 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
         <h2 className="mt-4 text-2xl font-extrabold text-ink">{titulo}</h2>
         <p className="mt-1 text-base text-muted-foreground">{detalle}</p>
       </div>
+
+      {preguntaRecogio && (
+        <div className="grid grid-cols-2 gap-3">
+          <GhostButton disabled={respondiendo} onClick={() => void responder(false)}>
+            No fui
+          </GhostButton>
+          <Button disabled={respondiendo} onClick={() => void responder(true)}>
+            Sí, lo recogí
+          </Button>
+        </div>
+      )}
 
       {porRecoger && (
         <div className="space-y-3">

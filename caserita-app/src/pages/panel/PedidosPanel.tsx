@@ -4,7 +4,7 @@ import type { ReservaConBolsa } from '../../types'
 import { ErrorApi } from '../../services/api'
 import { useStore } from '../../store'
 import { useAvisos } from '../../lib/avisos'
-import { horaCorta } from '../../lib/horarios'
+import { horaCorta, inicioDelDia } from '../../lib/horarios'
 import { queLleva } from '../../lib/producto'
 import { useTitulo } from '../../lib/useTitulo'
 import Confirmar from '../../components/Confirmar'
@@ -27,6 +27,12 @@ const QUIEN_CANCELO = {
 }
 
 type Entregar = (r: ReservaConBolsa, enEfectivo?: boolean) => void
+
+/** "hoy a las 19:30" o "mañana a las 19:30", en hora de Bolivia. */
+function cuando(ms: number): string {
+  const dias = Math.round((inicioDelDia(ms) - inicioDelDia(Date.now())) / 86_400_000)
+  return `${dias <= 0 ? 'hoy' : dias === 1 ? 'mañana' : 'pasado mañana'} a las ${horaCorta(ms)}`
+}
 
 /** Segundos para arrepentirse de un "Entregado" antes de que se anote. */
 const DESHACER_S = 10
@@ -56,6 +62,7 @@ function Pedido({
   onEntregar,
   onDeshacer,
   onNoTengo,
+  onNoVino,
 }: {
   r: ReservaConBolsa
   aviso?: string
@@ -63,9 +70,12 @@ function Pedido({
   onEntregar: Entregar
   onDeshacer: (r: ReservaConBolsa) => void
   onNoTengo: (r: ReservaConBolsa) => Promise<void>
+  onNoVino: (r: ReservaConBolsa) => Promise<void>
 }) {
-  const [preguntando, setPreguntando] = useState<'pago' | 'no-tengo' | null>(null)
+  const [preguntando, setPreguntando] = useState<'pago' | 'no-tengo' | 'no-vino' | null>(null)
   const noVino = r.estado === 'sin_recoger'
+  // En efectivo, pasada la hora, ella dice si vino o no. Si no dice nada, cuenta como vendido.
+  const faltaMarcar = noVino && Boolean(r.marcarHasta)
   const abierto = (r.estado === 'activa' || noVino) && !porAnotar
   // El banco no confirmó este QR: solo ella sabe si al final le pagaron en efectivo.
   const sinConfirmar = r.metodoPago === 'qr' && r.estadoPago !== 'pagado'
@@ -123,10 +133,26 @@ function Pedido({
           Todavía no lo entregues. Si no paga hasta las {horaCorta(r.pagarHasta)}, se cancela solo.
         </p>
       )}
-      {noVino && (
+      {noVino && !faltaMarcar && (
         <p className="mt-3 text-sm font-semibold text-ink">
-          {r.estadoPago === 'pagado' ? 'No vino a recogerlo. Esta venta se te paga igual.' : 'No vino a recogerlo. No cobraste nada, así que no suma en tu cuenta.'}
+          {r.estadoPago === 'pagado' ? 'No vino a recogerlo. Esta venta se te paga igual.' : 'No vino a recogerlo.'}
         </p>
+      )}
+      {faltaMarcar && !preguntando && (
+        <p className="mt-3 text-base font-bold text-ink">
+          ¿Vino a recogerlo?
+          <span className="block text-sm font-normal text-muted-foreground">Si no marcas nada hasta {cuando(r.marcarHasta!)}, cuenta como vendido.</span>
+        </p>
+      )}
+      {abierto && preguntando === 'no-vino' && (
+        <div className="mt-3">
+          <Confirmar
+            pregunta="¿No vino a recogerlo? Le vamos a preguntar al cliente."
+            si="Sí, no vino"
+            onSi={() => onNoVino(r)}
+            onCerrar={() => setPreguntando(null)}
+          />
+        </div>
       )}
       {abierto && preguntando === 'no-tengo' && (
         <div className="mt-3">
@@ -158,7 +184,15 @@ function Pedido({
           </button>
         </div>
       )}
-      {abierto && preguntando !== 'no-tengo' && !(preguntando === 'pago' && sinConfirmar) && (
+      {abierto && faltaMarcar && !preguntando && (
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <GhostButton onClick={() => setPreguntando('no-vino')}>No vino</GhostButton>
+          <Button onClick={() => entregar()}>
+            <PackageCheck className="size-5" aria-hidden /> Sí vino
+          </Button>
+        </div>
+      )}
+      {abierto && !faltaMarcar && preguntando !== 'no-tengo' && !(preguntando === 'pago' && sinConfirmar) && (
         <div className="mt-3 space-y-1">
           <Button full onClick={() => (sinConfirmar ? setPreguntando('pago') : entregar())}>
             <PackageCheck className="size-5" aria-hidden /> {noVino ? 'Vino tarde y se lo entregué' : 'Entregado'}
@@ -194,7 +228,13 @@ function Pedido({
       )}
       {r.estado === 'entregada' && (
         <p className="mt-2 text-xs font-bold text-brand-dark">
-          <Check className="inline size-3.5" aria-hidden /> Entregado
+          <Check className="inline size-3.5" aria-hidden />{' '}
+          {r.sinMarcar ? 'Contó como vendido: no marcaste a tiempo' : r.clienteDijo === 'si' ? 'El cliente dice que lo recogió' : 'Entregado'}
+        </p>
+      )}
+      {r.estado === 'no_vino' && (
+        <p className="mt-2 text-xs font-bold text-muted-foreground">
+          <X className="inline size-3.5" aria-hidden /> No vino{r.clienteDijo === 'no' ? ' · el cliente lo confirmó' : ''}
         </p>
       )}
       {r.estado === 'cancelada' && (
@@ -278,7 +318,7 @@ function useEntregaConDeshacer(onError: (r: ReservaConBolsa, texto: string) => v
 }
 
 export default function PedidosPanel() {
-  const { pedidosVendedor, panelListo, rechazarPedido, mostrarToast } = useStore()
+  const { pedidosVendedor, panelListo, rechazarPedido, noVinoPedido, mostrarToast } = useStore()
   const avisos = useAvisos('negocio').estado
   const [aviso, setAviso] = useState<{ id: string; texto: string } | null>(null)
   const [codigo, setCodigo] = useState('')
@@ -290,7 +330,8 @@ export default function PedidosPanel() {
   const con = (estado: ReservaConBolsa['estado']) => pedidosVendedor.filter((r) => r.estado === estado)
   const secciones = [
     { titulo: 'Por entregar', pedidos: con('activa') },
-    { titulo: 'No vinieron a recoger', pedidos: con('sin_recoger') },
+    { titulo: '¿Vinieron?', pedidos: con('sin_recoger').filter((r) => r.marcarHasta) },
+    { titulo: 'No vinieron a recoger', pedidos: [...con('sin_recoger').filter((r) => !r.marcarHasta), ...con('no_vino')] },
     { titulo: 'Entregados', pedidos: con('entregada') },
     { titulo: 'Cancelados', pedidos: con('cancelada') },
   ].filter((s) => s.pedidos.length > 0)
@@ -301,6 +342,10 @@ export default function PedidosPanel() {
   const noTengo = async (r: ReservaConBolsa) => {
     await rechazarPedido(r.id)
     mostrarToast(`Pedido ${r.codigo} cancelado`)
+  }
+  const noVino = async (r: ReservaConBolsa) => {
+    await noVinoPedido(r.id)
+    mostrarToast(`Pedido ${r.codigo}: no vino`)
   }
   const tarjeta = (r: ReservaConBolsa) => (
     <Pedido
@@ -314,6 +359,7 @@ export default function PedidosPanel() {
       }}
       onDeshacer={deshacer}
       onNoTengo={noTengo}
+      onNoVino={noVino}
     />
   )
 

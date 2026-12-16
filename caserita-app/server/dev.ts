@@ -4,6 +4,10 @@
  */
 import { createServer } from 'node:http'
 import { CABECERAS_IMAGEN, manejar } from './app.js'
+import { correoEnConsola } from './correo.js'
+
+// Sin Resend, el correo de «¿Olvidaste tu contraseña?» se ve aquí, en la consola.
+if (!process.env.RESEND_API_KEY) correoEnConsola()
 
 const PUERTO = Number(process.env.PORT ?? 3001)
 

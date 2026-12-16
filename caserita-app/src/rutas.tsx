@@ -61,6 +61,7 @@ export const rutas = createBrowserRouter([
           { path: 'pago/:id', element: <Pago /> },
           { path: 'reglas', element: <Reglas /> },
           { path: 'privacidad', element: <Privacidad /> },
+          { path: 'nueva-clave', lazy: async () => ({ Component: (await import('./pages/NuevaClave')).default }) },
           { path: 'como-funciona', element: <ComoFunciona /> },
         ],
       },

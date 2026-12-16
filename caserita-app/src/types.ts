@@ -49,8 +49,9 @@ export interface BolsaConVendedor extends Bolsa {
  * cancelada   = lo canceló el vecino, la casera ("no lo tengo") o el equipo
  * vencida     = eligió QR y no pagó a tiempo: la comida volvió a la venta
  * sin_recoger = terminó el recojo y nadie vino; si al final viene, todavía se puede entregar
+ * no_vino     = era en efectivo y el negocio marcó que no vino (se le pregunta al vecino)
  */
-export type EstadoReserva = 'activa' | 'entregada' | 'cancelada' | 'vencida' | 'sin_recoger'
+export type EstadoReserva = 'activa' | 'entregada' | 'cancelada' | 'vencida' | 'sin_recoger' | 'no_vino'
 
 /**
  * Vida del cobro:
@@ -93,6 +94,14 @@ export interface Reserva {
   estadoPago: EstadoPago
   /** Hasta cuándo se puede pagar con QR. Solo viene mientras falta pagar. */
   pagarHasta?: number
+  /** Efectivo y ya pasó la hora: hasta cuándo el negocio puede marcar «No vino». Después cuenta como vendido. */
+  marcarHasta?: number
+  /** Lo que respondió el vecino cuando el negocio marcó «No vino». */
+  clienteDijo?: 'si' | 'no'
+  /** El negocio marcó «No vino»: hasta cuándo el vecino puede decir que sí lo recogió. */
+  responderHasta?: number
+  /** Contó como vendido porque el negocio no marcó nada a tiempo. */
+  sinMarcar?: boolean
   referenciaPago?: string
   /** Lo que Caserita le devuelve al vecino por este pedido. */
   devolucion?: { monto: number; hecha: boolean }
@@ -187,6 +196,9 @@ export interface CuentaCasera extends Saldo {
   sinRecoger: number
   porEntregar: number
   porRevisar: number
+  /** Últimos 30 días: en efectivo que el negocio marcó «No vino», y los que el cliente dice que sí recogió. */
+  noVino: number
+  reclamos: number
 }
 
 /** Dinero que hay que devolverle a un vecino. La transferencia se hace a mano. */

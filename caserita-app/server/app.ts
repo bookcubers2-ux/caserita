@@ -19,10 +19,11 @@
  * Vende tanto una casera como un restaurante: aquí se los llama igual, "negocio". En la base
  * quedan los nombres de siempre (vendedores, y 'casera' en cancelada_por).
  */
-import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { q, uno, type Fila } from './db.js'
 import { codigoNuevo, prepararEsquema } from './esquema.js'
 import { enviar as enviarAviso, llavePublica, suscripcionValida, type Aviso, type Suscripcion } from './avisos.js'
+import { armarCorreo, correoActivo, mandarCorreo } from './correo.js'
 import { PLANTILLA_POR_CATEGORIA } from '../src/data/seed.js'
 import {
   COMISION_PCT, ERROR_PRECIO, ERROR_PRECIO_NORMAL, MAX_POR_PEDIDO, precioNormalValido, precioValido,
@@ -215,6 +216,8 @@ interface FilaReserva extends Fila {
   actualizada_en: number | string
   cancelada_por: string | null
   liquidacion_id: string | null
+  cliente_dijo: string | null
+  sin_marcar: boolean
   c_nombre: string
   c_telefono: string
   b_cierra_en: number | string
@@ -251,6 +254,18 @@ const limiteDePago = (r: FilaReserva) =>
 
 const terminoElRecojo = (r: FilaReserva) => Number(r.b_cierra_en) <= Date.now()
 
+/** Terminado el recojo, el negocio tiene un día para marcar «No vino» en un pedido en efectivo. */
+const MARCAR_NO_VINO_MS = 24 * 3_600_000
+/** Y el cliente, una semana para responder si lo recogió. */
+const RESPONDER_NO_VINO_MS = 7 * 86_400_000
+/** Desde cuándo rige «si no marcas, cuenta como vendido». Los pedidos de antes quedan como estaban. */
+const NO_VINO_DESDE = Date.parse('2026-12-16T18:00:00-04:00')
+
+/** Efectivo, sin entregar y ya pasó la hora: el negocio tiene un día para decir si vino o no. */
+const faltaMarcar = (r: FilaReserva) =>
+  r.estado === 'activa' && r.metodo_pago === 'efectivo' && r.estado_pago !== 'pagado' && terminoElRecojo(r) &&
+  Number(r.b_cierra_en) > NO_VINO_DESDE && Date.now() < Number(r.b_cierra_en) + MARCAR_NO_VINO_MS
+
 async function armarReservas(filas: FilaReserva[], conCliente = false) {
   const bolsas = filas.length
     ? await q<FilaBolsa>(`${SQL_BOLSAS} WHERE b.id = ANY($1::text[])`, [filas.map((r) => r.bolsa_id)])
@@ -263,6 +278,12 @@ async function armarReservas(filas: FilaReserva[], conCliente = false) {
     // "Sin recoger" no se guarda: es un pedido activo al que se le pasó la hora. El negocio todavía puede entregarlo.
     estado: r.estado === 'activa' && !esperaPago(r) && terminoElRecojo(r) ? 'sin_recoger' : r.estado,
     canceladaPor: r.cancelada_por ?? undefined,
+    // Hasta cuándo el negocio puede decir «No vino». Después, lo no marcado cuenta como vendido.
+    marcarHasta: faltaMarcar(r) ? Number(r.b_cierra_en) + MARCAR_NO_VINO_MS : undefined,
+    clienteDijo: r.cliente_dijo ?? undefined,
+    // Hasta cuándo el vecino puede responder si lo recogió, después de que el negocio dijo «No vino».
+    responderHasta: r.estado === 'no_vino' && !r.cliente_dijo ? Number(r.actualizada_en) + RESPONDER_NO_VINO_MS : undefined,
+    sinMarcar: r.sin_marcar || undefined,
     fecha: fechaCorta(Number(r.creada_en)),
     creadaEn: Number(r.creada_en),
     cantidad: r.cantidad,
@@ -922,6 +943,95 @@ async function claveProvisoria(p: Peticion): Promise<Respuesta> {
   return ok({ correo, clave, nombre: cl?.nombre || c.nombre, telefono: cl?.telefono ?? '' })
 }
 
+const huellaDe = (token: string) => createHash('sha256').update(token).digest('hex')
+const RECUPERAR_MS = 60 * 60_000
+const INTENTOS_OLVIDO = 10
+
+/**
+ * «¿Olvidaste tu contraseña?»: si el correo tiene cuenta, le llega un enlace para crear otra.
+ * Responde igual tenga cuenta o no. Pocos por correo: así nadie le llena la bandeja a otro.
+ */
+async function olvidoClave(p: Peticion): Promise<Respuesta> {
+  if (!correoActivo()) throw new ErrorHttp(503, 'Escríbenos por WhatsApp y te ayudamos')
+  const correo = correoDe(cuerpoObj(p).correo)
+  if (!correo) throw new ErrorHttp(400, MAL_CORREO)
+  await anotarIntento(conexion(p, 'olvido'), INTENTOS_OLVIDO)
+  await anotarIntento(`olvido:${correo}`, 3)
+  const ahora = Date.now()
+  await q('DELETE FROM recuperaciones WHERE vence_en < $1', [ahora - 86_400_000])
+  if (!(await uno('SELECT 1 AS x FROM cuentas WHERE proveedor = $1 AND sub = $2', ['correo', correo]))) {
+    return { status: 204, cuerpo: undefined }
+  }
+  const token = randomBytes(32).toString('base64url')
+  await q('INSERT INTO recuperaciones (token, sub, creada_en, vence_en) VALUES ($1, $2, $3, $4)', [huellaDe(token), correo, ahora, ahora + RECUPERAR_MS])
+  // El enlace va después de «#»: esa parte no viaja a ningún servidor ni queda anotada en registros.
+  const { html, texto } = armarCorreo({
+    titulo: 'Crea tu nueva contraseña',
+    texto: 'Toca el botón y elige una contraseña nueva. El enlace sirve por una hora.',
+    boton: 'Crear contraseña',
+    url: `${APP_URL()}/nueva-clave#${token}`,
+    pie: 'Si no lo pediste tú, ignora este correo: tu contraseña sigue igual.',
+  })
+  if (!(await mandarCorreo({ para: correo, asunto: 'Tu nueva contraseña de Caserita', html, texto }))) {
+    throw new ErrorHttp(502, 'No pudimos mandar el correo. Inténtalo en un rato')
+  }
+  return { status: 204, cuerpo: undefined }
+}
+
+/** Llega del enlace del correo: pone la contraseña nueva y la persona queda adentro. */
+async function nuevaClave(p: Peticion): Promise<Respuesta> {
+  const d = cuerpoObj(p)
+  const token = typeof d.token === 'string' ? d.token.trim().slice(0, 100) : ''
+  const clave = claveDe(d.clave)
+  if (!clave) throw new ErrorHttp(400, `Tu contraseña necesita al menos ${CLAVE_MINIMA} letras o números`)
+  await anotarIntento(conexion(p, 'olvido'), INTENTOS_OLVIDO)
+  const ahora = Date.now()
+  // Una sola sentencia: si el enlace se abre dos veces a la vez, sirve una sola.
+  const [usado] = token
+    ? await q<{ sub: string }>(
+        'UPDATE recuperaciones SET usada_en = $2 WHERE token = $1 AND usada_en IS NULL AND vence_en > $2 RETURNING sub',
+        [huellaDe(token), ahora],
+      )
+    : []
+  const tieneCuenta = usado && (await uno('SELECT 1 AS x FROM cuentas WHERE proveedor = $1 AND sub = $2', ['correo', usado.sub]))
+  if (!usado || !tieneCuenta) throw new ErrorHttp(410, 'Este enlace ya no sirve. Pide otro')
+  await q('UPDATE cuentas SET clave = $3 WHERE proveedor = $1 AND sub = $2', ['correo', usado.sub, await cifrar(clave)])
+  await q('DELETE FROM recuperaciones WHERE sub = $1', [usado.sub])
+  await q('DELETE FROM intentos WHERE quien = $1', [porCuenta(usado.sub)])
+  return abrirCuenta(await clienteDe(p), 'correo', { sub: usado.sub, nombre: '', correo: usado.sub })
+}
+
+/**
+ * Borra a la persona: todas sus formas de entrar, su nombre, su celular y sus avisos. Los pedidos
+ * quedan sin sus datos, porque son ventas de los negocios y sirven para las cuentas con ellos.
+ * Con un pedido por recoger o una devolución pendiente todavía no: hay que poder ubicarla.
+ */
+async function borrarCuenta(p: Peticion): Promise<Respuesta> {
+  const clienteId = await clienteDe(p)
+  const abierto = await uno(
+    `SELECT 1 AS x FROM reservas r JOIN bolsas b ON b.id = r.bolsa_id
+     WHERE r.cliente_id = $1 AND r.estado = 'activa' AND b.cierra_en > $2 LIMIT 1`,
+    [clienteId, Date.now()],
+  )
+  if (abierto) throw new ErrorHttp(409, 'Tienes un pedido por recoger. Inténtalo después de recogerlo o cancelarlo')
+  const debemos = await uno(
+    'SELECT 1 AS x FROM devoluciones d JOIN reservas r ON r.id = d.reserva_id WHERE r.cliente_id = $1 AND d.devuelta_en IS NULL LIMIT 1',
+    [clienteId],
+  )
+  if (debemos) throw new ErrorHttp(409, 'Te debemos una devolución. Inténtalo cuando la recibas')
+  for (const { sub } of await q<{ sub: string }>(`SELECT sub FROM cuentas WHERE cliente_id = $1 AND proveedor = 'correo'`, [clienteId])) {
+    await q('DELETE FROM recuperaciones WHERE sub = $1', [sub])
+    await q('DELETE FROM intentos WHERE quien = $1 OR quien = $2', [porCuenta(sub), `olvido:${sub}`])
+  }
+  await q('DELETE FROM cuentas WHERE cliente_id = $1', [clienteId])
+  await q(`UPDATE clientes SET nombre = '', telefono = '' WHERE id = $1`, [clienteId])
+  // Los pedidos quedan para las cuentas con los negocios, sin lo que escribió ni la foto de su pago.
+  await q('UPDATE reservas SET nota = NULL, comprobante_file_id = NULL WHERE cliente_id = $1', [clienteId])
+  await q('UPDATE avisos SET cliente_id = NULL, novedades = FALSE WHERE cliente_id = $1', [clienteId])
+  await q('DELETE FROM avisos WHERE cliente_id IS NULL AND vendedor_id IS NULL AND NOT novedades')
+  return { status: 204, cuerpo: undefined }
+}
+
 async function vendedorDe(p: Peticion): Promise<string> {
   const token = p.cabecera('x-vendedor-token') ?? ''
   const id = token.split('.')[0]
@@ -1106,6 +1216,7 @@ async function crearPublicacion(p: Peticion): Promise<Respuesta> {
 
 async function pedidosVendedor(p: Peticion): Promise<Respuesta> {
   const vendedorId = await vendedorDe(p)
+  await cerrarEfectivoSinMarcar()
   // Los que nunca se pagaron no se muestran: para el negocio es como si no hubieran existido.
   const filas = await leerAlDia(() =>
     q<FilaReserva>(
@@ -1204,6 +1315,88 @@ async function entregarSinConfirmar(r: FilaReserva, enEfectivo: unknown): Promis
     `⚠️ <b>ENTREGADO SIN PAGO CONFIRMADO</b>\n\n${textoPedido(r, await bolsaDe(r))}\n\nEl negocio dice que el vecino pagó con QR, pero el banco no lo confirma. Mira en tu cuenta si entraron los Bs ${r.total}.`,
     { inline_keyboard: [[{ text: '✅ Sí entró', callback_data: `ok_${r.id}` }, { text: '❌ No entró', callback_data: `no_${r.id}` }]] },
   )
+}
+
+/**
+ * Efectivo que el negocio no marcó: pasado el día para decir «No vino», cuenta como vendido.
+ * Así, no marcar nada ya no ahorra la comisión. Corre antes de mostrar pedidos o cuentas.
+ */
+async function cerrarEfectivoSinMarcar(): Promise<void> {
+  await q(
+    `UPDATE reservas r SET estado = 'entregada', estado_pago = 'pagado', referencia_pago = 'EFECTIVO', sin_marcar = TRUE,
+            entregada_en = b.cierra_en, actualizada_en = $1::bigint
+     FROM bolsas b
+     WHERE b.id = r.bolsa_id AND r.estado = 'activa' AND r.metodo_pago = 'efectivo' AND r.estado_pago <> 'pagado'
+       AND b.cierra_en <= $1::bigint - ${MARCAR_NO_VINO_MS} AND b.cierra_en > ${NO_VINO_DESDE}`,
+    [Date.now()],
+  )
+}
+
+/**
+ * El cliente no vino y pagaba en efectivo: el negocio lo dice y esa venta no suma. Se puede desde
+ * que termina el recojo hasta un día después. Al cliente se le pregunta si es así.
+ */
+async function noVinoVendedor(p: Peticion, id: string): Promise<Respuesta> {
+  const vendedorId = await vendedorDe(p)
+  const ahora = Date.now()
+  const [hecho] = await q<{ id: string }>(
+    `UPDATE reservas r SET estado = 'no_vino', actualizada_en = $3::bigint FROM bolsas b
+     WHERE b.id = r.bolsa_id AND r.id = $1 AND r.vendedor_id = $2 AND r.estado = 'activa' AND r.metodo_pago = 'efectivo'
+       AND r.estado_pago <> 'pagado' AND b.cierra_en <= $3::bigint AND b.cierra_en > $3::bigint - ${MARCAR_NO_VINO_MS}
+       AND b.cierra_en > ${NO_VINO_DESDE}
+     RETURNING r.id`,
+    [id, vendedorId, ahora],
+  )
+  const r = await uno<FilaReserva>(`${SQL_RESERVAS} WHERE r.id = $1 AND r.vendedor_id = $2`, [id, vendedorId])
+  if (!r) throw new ErrorHttp(404, 'Pedido no encontrado')
+  if (!hecho) {
+    if (r.estado === 'activa' && !terminoElRecojo(r)) throw new ErrorHttp(409, 'Todavía es su horario de recojo: espera a que termine')
+    throw new ErrorHttp(409, 'Este pedido ya fue cerrado')
+  }
+  await avisarAlCelular({ clienteId: r.cliente_id }, {
+    titulo: '¿Recogiste tu pedido?',
+    texto: `${(await bolsaDe(r)).v_nombre} dice que no fuiste. Si lo recogiste, avísanos.`,
+    url: `/reserva/${id}`,
+    etiqueta: `pedido-${id}`,
+  })
+  return ok(await armarReserva(r, true))
+}
+
+/**
+ * El negocio marcó «No vino» y el cliente responde. Si dice que sí lo recogió, cuenta como venta:
+ * el cliente no gana nada con decirlo, el negocio sí con callarlo. El equipo se entera y puede revertirlo.
+ */
+async function respuestaRecogio(p: Peticion, id: string): Promise<Respuesta> {
+  const clienteId = await clienteDe(p)
+  const si = cuerpoObj(p).si
+  if (typeof si !== 'boolean') throw new ErrorHttp(400, 'Falta tu respuesta')
+  const ahora = Date.now()
+  const [hecho] = await q<{ id: string }>(
+    si
+      ? `UPDATE reservas SET estado = 'entregada', estado_pago = 'pagado', referencia_pago = 'EFECTIVO', cliente_dijo = 'si',
+           entregada_en = $3::bigint, actualizada_en = $3::bigint
+         WHERE id = $1 AND cliente_id = $2 AND estado = 'no_vino' AND cliente_dijo IS NULL
+           AND actualizada_en > $3::bigint - ${RESPONDER_NO_VINO_MS} RETURNING id`
+      : `UPDATE reservas SET cliente_dijo = 'no' WHERE id = $1 AND cliente_id = $2 AND estado = 'no_vino' AND cliente_dijo IS NULL
+           AND actualizada_en > $3::bigint - ${RESPONDER_NO_VINO_MS} RETURNING id`,
+    [id, clienteId, ahora],
+  )
+  const r = await uno<FilaReserva>(`${SQL_RESERVAS} WHERE r.id = $1 AND r.cliente_id = $2`, [id, clienteId])
+  if (!r) throw new ErrorHttp(404, 'Pedido no encontrado')
+  if (!hecho) throw new ErrorHttp(409, 'Este pedido ya no se puede cambiar')
+  if (si) {
+    await tg.enviarMensaje(
+      `⚠️ <b>EL CLIENTE DICE QUE SÍ LO RECOGIÓ</b>\n\n${textoPedido(r, await bolsaDe(r))}\n\nEl negocio había marcado «No vino». Ahora cuenta como venta en efectivo.`,
+      { inline_keyboard: [[{ text: '↩️ Dejarlo como «No vino»', callback_data: `novino_${id}` }]] },
+    )
+    await avisarAlCelular({ vendedorId: r.vendedor_id }, {
+      titulo: `Pedido ${r.codigo}`,
+      texto: `${r.c_nombre || 'El cliente'} dice que sí lo recogió: cuenta como venta.`,
+      url: '/vendedor/pedidos',
+      etiqueta: `pedido-${id}`,
+    })
+  }
+  return ok(await armarReserva(r))
 }
 
 /** La página pública de un negocio. Uno en pausa no se muestra. */
@@ -1613,6 +1806,15 @@ async function webhookTelegram(p: Peticion): Promise<Respuesta> {
         [{ text: 'No, dejarlo como está', callback_data: `devno_${id}` }],
       ],
     })
+  } else if (accion === 'novino') {
+    // El equipo miró el reclamo y le cree al negocio: vuelve a «No vino» y deja de sumar.
+    const [vuelto] = await q<{ id: string }>(
+      `UPDATE reservas SET estado = 'no_vino', estado_pago = 'pendiente', referencia_pago = NULL, entregada_en = NULL, actualizada_en = $2::bigint
+       WHERE id = $1 AND estado = 'entregada' AND cliente_dijo = 'si' AND liquidacion_id IS NULL RETURNING id`,
+      [id, Date.now()],
+    )
+    await botones()
+    await tg.responderCallback(cb.id, vuelto ? 'Quedó como «No vino»' : 'Ya no se puede: ese pedido ya se saldó')
   } else if (accion === 'devno') {
     await tg.responderCallback(cb.id, 'Sigue igual')
     await botones(botonesPedido(r, await bolsaDe(r)))
@@ -1680,10 +1882,12 @@ const porSaldar = (ahora: string) =>
 
 /** Lo pendiente con cada negocio, o solo con uno. */
 async function cuentasPendientes(vendedorId: string | null = null) {
+  await cerrarEfectivoSinMarcar()
   const suma = porSaldar('$1')
   const filas = await q<{
     id: string; nombre: string; qr: number | string; efectivo: number | string; pedidos: string[] | null
     sin_recoger: number | string; por_entregar: number | string; por_revisar: number | string
+    no_vino: number | string; reclamos: number | string
   }>(
     `SELECT v.id, v.nombre,
             COALESCE(SUM(r.total) FILTER (WHERE ${suma} AND r.metodo_pago = 'qr'), 0) AS qr,
@@ -1691,7 +1895,9 @@ async function cuentasPendientes(vendedorId: string | null = null) {
             ARRAY_AGG(r.id) FILTER (WHERE ${suma}) AS pedidos,
             COUNT(*) FILTER (WHERE ${suma} AND r.estado = 'activa') AS sin_recoger,
             COUNT(*) FILTER (WHERE r.estado = 'activa' AND r.estado_pago = 'pagado' AND b.cierra_en > $1::bigint) AS por_entregar,
-            COUNT(*) FILTER (WHERE r.estado = 'entregada' AND r.estado_pago IN ('pendiente','verificando')) AS por_revisar
+            COUNT(*) FILTER (WHERE r.estado = 'entregada' AND r.estado_pago IN ('pendiente','verificando')) AS por_revisar,
+            COUNT(*) FILTER (WHERE r.estado = 'no_vino' AND r.actualizada_en > $1::bigint - ${30 * 86_400_000}) AS no_vino,
+            COUNT(*) FILTER (WHERE r.cliente_dijo = 'si' AND r.actualizada_en > $1::bigint - ${30 * 86_400_000}) AS reclamos
      FROM vendedores v JOIN reservas r ON r.vendedor_id = v.id JOIN bolsas b ON b.id = r.bolsa_id
      WHERE $2::text IS NULL OR v.id = $2::text
      GROUP BY v.id, v.nombre ORDER BY v.nombre`,
@@ -1707,6 +1913,9 @@ async function cuentasPendientes(vendedorId: string | null = null) {
     sinRecoger: Number(f.sin_recoger),
     porEntregar: Number(f.por_entregar),
     porRevisar: Number(f.por_revisar),
+    // Últimos 30 días: muchos «No vino», o clientes que dicen que sí fueron, son algo para mirar.
+    noVino: Number(f.no_vino),
+    reclamos: Number(f.reclamos),
   }))
 }
 
@@ -1744,7 +1953,7 @@ async function cuentasAdmin(): Promise<Respuesta> {
   )
   return ok({
     comisionPct: COMISION_PCT,
-    cuentas: cuentas.filter((c) => c.pedidos.length > 0 || c.porEntregar > 0 || c.porRevisar > 0),
+    cuentas: cuentas.filter((c) => c.pedidos.length > 0 || c.porEntregar > 0 || c.porRevisar > 0 || c.noVino > 0 || c.reclamos > 0),
     devoluciones: devoluciones.map((d) => ({
       id: d.id,
       monto: Number(d.monto),
@@ -1887,6 +2096,7 @@ async function reiniciar(): Promise<Respuesta> {
   if (process.env.DATABASE_URL) throw new ErrorHttp(403, 'En la base real no se puede reiniciar')
   await q('DELETE FROM calificaciones')
   await q('DELETE FROM avisos')
+  await q('DELETE FROM recuperaciones')
   await q('DELETE FROM devoluciones')
   await q('DELETE FROM liquidaciones')
   await q('DELETE FROM cobros')
@@ -1926,6 +2136,7 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
       webhookSecret: Boolean(process.env.TELEGRAM_WEBHOOK_SECRET),
       pagosya: pagosya.activo() ? (pagosya.modoPrueba() ? 'prueba' : 'activo') : 'apagado',
       pagosyaWebhook: pagosya.webhookConfigurado(),
+      correo: correoActivo(),
     }
     try {
       const f = await uno<{ n: number | string }>(`SELECT COUNT(*) AS n FROM bolsas b JOIN vendedores v ON v.id = b.vendedor_id WHERE ${EN_VENTA} $1`, [Date.now()])
@@ -1958,18 +2169,24 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
   if (a === 'reservas') {
     if (!b && m === 'GET') {
       const clienteId = await clienteDe(p)
+      await cerrarEfectivoSinMarcar()
       const filas = await leerAlDia(() =>
         q<FilaReserva>(`${SQL_RESERVAS} WHERE r.cliente_id = $1 ORDER BY r.creada_en DESC LIMIT 100`, [clienteId]),
       )
       return ok(await armarReservas(filas))
     }
     if (!b && m === 'POST') return crearReserva(p)
-    if (b && !c && m === 'GET') return ok(await armarReserva(await reservaDelCliente(b, await clienteDe(p))))
+    if (b && !c && m === 'GET') {
+      const clienteId = await clienteDe(p)
+      await cerrarEfectivoSinMarcar()
+      return ok(await armarReserva(await reservaDelCliente(b, clienteId)))
+    }
     if (b && !c && m === 'DELETE') return cancelarReserva(p, b)
     if (b && c === 'comprobante' && m === 'POST') return subirComprobante(p, b)
     if (b && c === 'cobro' && m === 'POST') return crearCobro(p, b)
     if (b && c === 'cobro' && m === 'GET') return estadoCobro(p, b)
     if (b && c === 'efectivo' && m === 'PATCH') return pagarAlRecoger(p, b)
+    if (b && c === 'recogi' && m === 'POST') return respuestaRecogio(p, b)
     if (b && c === 'calificar' && m === 'POST') return calificar(p, b)
     // Lo usaban versiones viejas de la app. Ahora solo el negocio da un pedido por entregado:
     // si lo cerraba el vecino, al negocio le quedaba la comisión de una venta que no cobró.
@@ -1992,11 +2209,13 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
     if (b === 'pedidos' && !c && m === 'GET') return pedidosVendedor(p)
     if (b === 'pedidos' && c && d === 'entregar' && m === 'PATCH') return entregarVendedor(p, c)
     if (b === 'pedidos' && c && d === 'no-tengo' && m === 'PATCH') return rechazarVendedor(p, c)
+    if (b === 'pedidos' && c && d === 'no-vino' && m === 'PATCH') return noVinoVendedor(p, c)
   }
 
   // El correo siempre está: no depende de ningún servicio de afuera.
   if (a === 'pagos' && !b && m === 'GET') {
-    return ok({ qrAutomatico: pagosya.activo(), entrada: { ...configurados(), correo: 'si' }, avisos: llavePublica(SECRETO()) })
+    const entrada = { ...configurados(), correo: 'si', ...(correoActivo() ? { recuperar: 'si' } : {}) }
+    return ok({ qrAutomatico: pagosya.activo(), entrada, avisos: llavePublica(SECRETO()) })
   }
   if (a === 'avisos' && !b && m === 'POST') return guardarAvisos(p)
   if (a === 'avisos' && !b && m === 'DELETE') return quitarAvisos(p)
@@ -2006,7 +2225,10 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
     if (b === 'crear') return crearConCorreo(p)
     if (b === 'entrar') return entrarConCorreo(p)
     if (b === 'clave') return cambiarClave(p)
+    if (b === 'olvido') return olvidoClave(p)
+    if (b === 'nueva') return nuevaClave(p)
   }
+  if (a === 'cuenta' && !b && m === 'DELETE') return borrarCuenta(p)
   if (a === 'pagosya' && b === 'webhook' && m === 'POST') return webhookPagosYa(p)
 
   if (a === 'telegram') {

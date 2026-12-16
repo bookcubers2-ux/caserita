@@ -13,8 +13,8 @@ export type Proveedor = (typeof PROVEEDORES)[number]
 /** Todas las formas de entrar: los tres servicios de afuera y el correo con contraseña, que es de Caserita. */
 export type Forma = Proveedor | 'correo'
 
-/** Las formas de entrar encendidas en el servidor, con su identificador público. */
-export type Entrada = Partial<Record<Forma, string>>
+/** Las formas de entrar encendidas en el servidor, con su identificador público. `recuperar`: hay correo para olvidos. */
+export type Entrada = Partial<Record<Forma | 'recuperar', string>>
 
 export const NOMBRE_PROVEEDOR: Record<Proveedor, string> = { google: 'Google', facebook: 'Facebook', apple: 'Apple' }
 

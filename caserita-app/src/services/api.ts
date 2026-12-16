@@ -157,6 +157,20 @@ export const entrarConCorreo = async (correo: string, clave: string): Promise<Cu
 export const cambiarClave = async (actual: string, nueva: string): Promise<{ ok: true }> =>
   local ? { ok: true } : pedir('/correo/clave', json('POST', { actual, nueva }))
 
+/** «¿Olvidaste tu contraseña?»: le llega un enlace a su correo. */
+export const pedirEnlaceClave = async (correo: string): Promise<void> => (local ? undefined : pedir<void>('/correo/olvido', json('POST', { correo })))
+
+/** Desde el enlace del correo: pone la contraseña nueva y deja la cuenta abierta. */
+export const crearClaveNueva = async (token: string, clave: string): Promise<CuentaAbierta> =>
+  local ? deEjemplo('ejemplo@caserita.shop') : pedir('/correo/nueva', json('POST', { token, clave }))
+
+/** Borra la cuenta y los datos de esta persona. Sus pedidos pasados quedan sin sus datos. */
+export const borrarCuenta = async (): Promise<void> => (local ? undefined : pedir<void>('/cuenta', json('DELETE')))
+
+/** Responde si recogió el pedido que el negocio marcó «No vino». */
+export const responderRecogio = async (id: string, si: boolean) =>
+  local ? (await local).responderRecogio(id, si) : pedir<ReservaConBolsa>(`/reservas/${id}/recogi`, json('POST', { si }))
+
 /** Crea el QR de este pedido, o devuelve el que sigue vigente. */
 export const crearCobro = async (id: string) =>
   local ? (await local).crearCobro(id) : pedir<Cobro>(`/reservas/${id}/cobro`, json('POST'))
@@ -214,6 +228,10 @@ export const entregarPedido = async (id: string, enEfectivo?: boolean) =>
 /** "No lo tengo": cierra el pedido y, si estaba pagado, se le devuelve todo al vecino. */
 export const rechazarPedido = async (id: string) =>
   local ? (await local).rechazarPedido(id) : pedir<ReservaConBolsa>(`/vendedor/pedidos/${id}/no-tengo`, json('PATCH'))
+
+/** "No vino": era en efectivo, terminó el recojo y no vino. Esa venta no suma; se le pregunta al vecino. */
+export const noVinoPedido = async (id: string) =>
+  local ? (await local).noVinoPedido(id) : pedir<ReservaConBolsa>(`/vendedor/pedidos/${id}/no-vino`, json('PATCH'))
 
 // ------------------------------------------------------------------- equipo
 

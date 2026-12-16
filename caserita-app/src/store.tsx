@@ -54,7 +54,11 @@ interface Store {
   entrar: (proveedor: Proveedor) => Promise<boolean>
   /** Crea la cuenta o entra con correo y contraseña. Si falla, lanza el error con el aviso para mostrar. */
   entrarConCorreo: (modo: 'crear' | 'entrar', datos: DatosCorreo) => Promise<void>
+  /** Desde el enlace del correo: contraseña nueva y queda adentro. Si el enlace venció, lanza el error. */
+  entrarConEnlace: (token: string, clave: string) => Promise<void>
   salir: () => Promise<void>
+  /** Borra la cuenta y los datos de esta persona, en el servidor y en este celular. */
+  borrarMiCuenta: () => Promise<void>
   usuario: Usuario | null
   guardarUsuario: (d: { nombre: string; telefono: string }) => Promise<void>
   bolsas: BolsaConVendedor[]
@@ -82,6 +86,10 @@ interface Store {
   entregarPedido: (reservaId: string, enEfectivo?: boolean) => Promise<ReservaConBolsa>
   /** "No lo tengo": cierra el pedido y al vecino se le devuelve lo que pagó. */
   rechazarPedido: (reservaId: string) => Promise<ReservaConBolsa>
+  /** "No vino": era en efectivo y no vino. Esa venta no suma y se le pregunta al vecino. */
+  noVinoPedido: (reservaId: string) => Promise<ReservaConBolsa>
+  /** El vecino responde si recogió el pedido que el negocio marcó «No vino». */
+  responderRecogio: (reservaId: string, si: boolean) => Promise<ReservaConBolsa>
   miCuenta: MiCuenta | null
   toast: string | null
   mostrarToast: (m: string) => void
@@ -308,6 +316,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await cargarTodo()
   }, [cargarTodo])
 
+  const entrarConEnlace = useCallback(
+    async (token: string, clave: string) => {
+      await abrirSesion(await api.crearClaveNueva(token, clave))
+    },
+    [abrirSesion],
+  )
+
+  const borrarMiCuenta = useCallback(async () => {
+    await api.borrarCuenta()
+    // Ya no es de nadie: este celular deja de recibir avisos de pedidos y de comida nueva.
+    await apagarAvisos('pedidos')
+    await salir()
+  }, [salir])
+
   const cargarPedidosVendedor = useCallback(async () => {
     if (!sesion) return
     try {
@@ -339,6 +361,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       cambiarPublicacion: (id: string, cambio: CambioPublicacion) => hacer(() => api.cambiarPublicacion(id, cambio)),
       entregarPedido: (id: string, enEfectivo?: boolean) => hacer(() => api.entregarPedido(id, enEfectivo)),
       rechazarPedido: (id: string) => hacer(() => api.rechazarPedido(id)),
+      noVinoPedido: (id: string) => hacer(() => api.noVinoPedido(id)),
+      responderRecogio: (id: string, si: boolean) => hacer(() => api.responderRecogio(id, si)),
     }),
     [hacer],
   )
@@ -347,13 +371,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(
     () => ({
-      cargando, errorRed, actualizadoEn, refrescar: cargarTodo, qrAutomatico, entrada, cuenta, entrar, entrarConCorreo, salir, usuario, bolsas, reservas, reservaPorId,
-      sesion, entrarVendedor, salirVendedor, publicaciones, pedidosVendedor, panelListo, cargarPedidosVendedor, miCuenta,
+      cargando, errorRed, actualizadoEn, refrescar: cargarTodo, qrAutomatico, entrada, cuenta, entrar, entrarConCorreo, entrarConEnlace, salir, borrarMiCuenta,
+      usuario, bolsas, reservas, reservaPorId, sesion, entrarVendedor, salirVendedor, publicaciones, pedidosVendedor, panelListo, cargarPedidosVendedor, miCuenta,
       toast, mostrarToast, ...acciones,
     }),
     [
-      cargando, errorRed, actualizadoEn, cargarTodo, qrAutomatico, entrada, cuenta, entrar, entrarConCorreo, salir, usuario, bolsas, reservas, reservaPorId,
-      sesion, entrarVendedor, salirVendedor, publicaciones, pedidosVendedor, panelListo, cargarPedidosVendedor, miCuenta,
+      cargando, errorRed, actualizadoEn, cargarTodo, qrAutomatico, entrada, cuenta, entrar, entrarConCorreo, entrarConEnlace, salir, borrarMiCuenta,
+      usuario, bolsas, reservas, reservaPorId, sesion, entrarVendedor, salirVendedor, publicaciones, pedidosVendedor, panelListo, cargarPedidosVendedor, miCuenta,
       toast, mostrarToast, acciones,
     ],
   )
