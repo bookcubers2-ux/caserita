@@ -380,7 +380,7 @@ export default function Productos() {
       {deHoy.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-lg font-extrabold text-ink">Hoy a la venta</h2>
-          <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <ul className="rejilla !gap-3 [--tarjeta:26rem]">
             {deHoy.map((p) => (
               <Producto key={p.id} p={p} onEditar={() => setEditando(p)} />
             ))}
@@ -394,7 +394,7 @@ export default function Productos() {
             <h2 className="text-lg font-extrabold text-ink">Volver a vender</h2>
             <p className="text-sm text-muted-foreground">Ya están guardados: solo dices cuántos tienes hoy.</p>
           </div>
-          <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-4 shadow-suave lg:max-w-2xl">
+          <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-4 shadow-suave lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0 2xl:grid-cols-3">
             {paraRepetir.map((p) => (
               <li key={p.id} className="flex items-center gap-3 py-3">
                 <Foto src={fotoDe(p)} alt="" className="size-14 shrink-0 rounded-xl object-cover" />

@@ -1,15 +1,17 @@
 import { useState } from 'react'
-import { ChevronRight, CircleHelp, Download, Heart, ListChecks, MapPin, Phone, ScrollText, Share2, Store, UserRound } from 'lucide-react'
+import { ChevronRight, CircleHelp, Download, Heart, ListChecks, LogOut, MapPin, Phone, ScrollText, Share2, Store, UserRound } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { cambiarDemo, enDemo } from '../lib/almacen'
 import { enlaceWhatsApp } from '../lib/celular'
 import { compartir } from '../lib/compartir'
+import { NOMBRE_PROVEEDOR } from '../lib/cuenta'
 import { alternarFavorito, useFavoritos } from '../lib/favoritos'
 import { esIphone, instalar, usePuedeInstalar, yaInstalada } from '../lib/instalar'
 import { useTitulo } from '../lib/useTitulo'
 import { useLugar } from '../lugar'
 import { useStore, useUsuario } from '../store'
 import Hoja from '../components/Hoja'
+import HojaIngreso from '../components/Ingreso'
 import Logotipo from '../components/Logotipo'
 import { Button, Casillero, Enlace } from '../components/ui'
 
@@ -25,18 +27,15 @@ function Opcion({ icono, children }: { icono: React.ReactNode; children: React.R
   )
 }
 
-export default function Perfil() {
-  const { mostrarToast, guardarUsuario, sesion } = useStore()
-  const { lugar, abrirSelector } = useLugar()
+/** Quién es y sus datos para recoger. Al entrar o salir de una cuenta se arma de nuevo, con los datos de esa cuenta. */
+function Datos() {
+  const { mostrarToast, guardarUsuario, entrada, cuenta } = useStore()
   const usuario = useUsuario()
-  const favoritos = useFavoritos()
-  const puedeInstalar = usePuedeInstalar()
   const [nombre, setNombre] = useState(usuario.nombre)
   const [telefono, setTelefono] = useState(usuario.telefono)
   const [guardando, setGuardando] = useState(false)
-  const [comoInstalar, setComoInstalar] = useState(false)
-
-  useTitulo('Mi perfil · Caserita', 'Tus datos para recoger, tus negocios favoritos y lo que llevas rescatado.')
+  const [ingresando, setIngresando] = useState(false)
+  const hayFormas = Object.keys(entrada).length > 0
 
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -54,11 +53,6 @@ export default function Perfil() {
   const sucio = nombre.trim() !== usuario.nombre || telefono.trim() !== usuario.telefono
 
   return (
-    <div className="pagina space-y-6 pb-8 pt-5">
-      <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Perfil</h1>
-
-      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8 lg:space-y-0">
-        <div className="space-y-6">
           <form onSubmit={guardar} className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-suave">
             <div className="flex items-center gap-4">
               <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand text-xl font-extrabold text-primary-foreground">
@@ -66,9 +60,21 @@ export default function Perfil() {
               </span>
               <div className="min-w-0">
                 <p className="truncate text-lg font-bold text-ink">{nombre || 'Vecino de Caserita'}</p>
-                <p className="text-sm text-muted-foreground">Sin cuenta ni contraseña: tus pedidos viven en este celular.</p>
+                <p className="text-sm text-muted-foreground">
+                  {cuenta
+                    ? `Entraste con ${NOMBRE_PROVEEDOR[cuenta.proveedor]}${cuenta.correo ? ` · ${cuenta.correo}` : ''}`
+                    : hayFormas
+                      ? 'Sin cuenta: tus pedidos viven solo en este celular.'
+                      : 'Sin cuenta ni contraseña: tus pedidos viven en este celular.'}
+                </p>
               </div>
             </div>
+            {!cuenta && hayFormas && (
+              <Button full onClick={() => setIngresando(true)}>
+                Iniciar sesión
+              </Button>
+            )}
+            {ingresando && <HojaIngreso onCerrar={() => setIngresando(false)} />}
             <Casillero
               icono={<UserRound className="size-5" aria-hidden />}
               etiqueta="Tu nombre"
@@ -93,6 +99,27 @@ export default function Perfil() {
               </Button>
             )}
           </form>
+  )
+}
+
+export default function Perfil() {
+  const { mostrarToast, sesion, cuenta, salir } = useStore()
+  const { lugar, abrirSelector } = useLugar()
+  const usuario = useUsuario()
+  const favoritos = useFavoritos()
+  const puedeInstalar = usePuedeInstalar()
+  const [comoInstalar, setComoInstalar] = useState(false)
+
+  useTitulo('Mi perfil · Caserita', 'Tus datos para recoger, tus negocios favoritos y lo que llevas rescatado.')
+
+  return (
+    <div className="pagina space-y-6 pb-8 pt-5">
+      <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Perfil</h1>
+
+      {/* Teléfono: todo en una fila. Computadora: dos columnas, y tres en pantalla ancha. */}
+      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8 lg:space-y-0 xl:grid-cols-3">
+        <div className="space-y-6">
+          <Datos key={`${usuario.id}:${cuenta?.proveedor ?? ''}`} />
 
           <section className="grid grid-cols-3 gap-2 rounded-3xl bg-brand-soft p-5 text-center">
             <div>
@@ -108,7 +135,9 @@ export default function Perfil() {
               <p className="text-sm text-brand-dark">de CO₂ evitado</p>
             </div>
           </section>
+        </div>
 
+        <div className="lg:col-start-1 xl:col-start-auto">
           <section className="space-y-3">
             <h2 className="text-lg font-extrabold text-ink">Tus favoritos</h2>
             {favoritos.length === 0 ? (
@@ -144,7 +173,7 @@ export default function Perfil() {
           </section>
         </div>
 
-        <div className="space-y-6">
+        <div className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 xl:col-start-auto xl:row-span-1 xl:row-start-auto">
           <section className="overflow-hidden rounded-3xl border border-border bg-card shadow-suave">
             <button type="button" onClick={abrirSelector} className={OPCION}>
               <Opcion icono={<MapPin className="size-5" aria-hidden />}>
@@ -169,6 +198,14 @@ export default function Perfil() {
             {!yaInstalada && (puedeInstalar || esIphone) && (
               <button type="button" onClick={() => (puedeInstalar ? void instalar() : setComoInstalar(true))} className={OPCION}>
                 <Opcion icono={<Download className="size-5" aria-hidden />}>Poner Caserita en mi celular</Opcion>
+              </button>
+            )}
+            {cuenta && (
+              <button type="button" onClick={() => void salir().then(() => mostrarToast('Cerraste sesión'))} className={OPCION}>
+                <Opcion icono={<LogOut className="size-5" aria-hidden />}>
+                  Cerrar sesión
+                  <span className="block truncate text-sm font-normal text-muted-foreground">Tus pedidos vuelven cuando entres otra vez</span>
+                </Opcion>
               </button>
             )}
           </section>

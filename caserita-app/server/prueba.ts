@@ -842,6 +842,88 @@ espera(cuarto.status === 409 && error(cuarto).includes('3 pedidos sin pagar'), '
 await api('DELETE', `/reservas/${(conCelular.cuerpo as { id: string }).id}`, undefined, vecino)
 espera((await reservar({ metodoPago: 'efectivo' })).status === 201, 'si cancela uno, puede reservar otro')
 
+console.log('21. entrar con Google, Facebook o Apple')
+type Entrada = { clienteId: string; nombre: string; proveedor: string }
+const formas = async () => ((await api("GET", "/pagos")).cuerpo as { entrada: Record<string, string> }).entrada
+espera(Object.keys(await formas()).length === 0, 'sin identificadores en el servidor no se ofrece ninguna')
+const navegador1 = { 'x-cliente-id': 'navegador-uno-1' }
+const navegador2 = { 'x-cliente-id': 'navegador-dos-2' }
+const entrarCon = (proveedor: string, credencial: string, quien = navegador1, nombre?: string) => api('POST', '/entrar', { proveedor, credencial, nombre }, quien)
+espera((await entrarCon('google', 'g-ana')).status === 400, 'y pedirla no sirve')
+
+// Google, Facebook y Apple de mentira: cada credencial dice para qué app se emitió y de quién es.
+const { generateKeyPairSync, createSign } = await import('node:crypto')
+const apple = generateKeyPairSync('rsa', { modulusLength: 2048 })
+const b64 = (x: unknown) => Buffer.from(JSON.stringify(x)).toString('base64url')
+const deApple = (datos: Record<string, unknown>, kid = 'llave-1') => {
+  const texto = `${b64({ alg: 'RS256', kid })}.${b64({ iss: 'https://appleid.apple.com', aud: 'id-apple', exp: Math.floor(Date.now() / 1000) + 600, ...datos })}`
+  return `${texto}.${createSign('RSA-SHA256').update(texto).sign(apple.privateKey, 'base64url')}`
+}
+const permisos: Record<string, { app: string; sub: string; nombre: string }> = {
+  'g-ana': { app: 'id-google', sub: '111', nombre: 'Ana Roca' },
+  'g-beto': { app: 'id-google', sub: '222', nombre: 'Beto Suárez' },
+  'g-ajena': { app: 'otra-app', sub: '111', nombre: 'Ana Roca' },
+  'f-ana': { app: 'id-facebook', sub: '900', nombre: 'Ana de Facebook' },
+  'f-ajena': { app: 'otra-app', sub: '900', nombre: 'Ana de Facebook' },
+}
+const fetchDeAntes = globalThis.fetch
+globalThis.fetch = (async (entradaUrl: string, init: RequestInit = {}) => {
+  const url = new URL(String(entradaUrl))
+  const portador = (new Headers(init.headers).get('authorization') ?? '').replace('Bearer ', '')
+  const p = permisos[url.searchParams.get('access_token') ?? portador]
+  if (url.hostname === 'oauth2.googleapis.com') return p ? responder({ aud: p.app, sub: p.sub }) : responder({ error: 'invalid_token' }, 400)
+  if (url.hostname === 'www.googleapis.com') return p ? responder({ sub: p.sub, name: p.nombre, email: 'ana@correo.prueba' }) : responder({}, 401)
+  if (url.hostname === 'graph.facebook.com' && url.pathname === '/app') return p ? responder({ id: p.app }) : responder({}, 400)
+  if (url.hostname === 'graph.facebook.com') return p ? responder({ id: p.sub, name: p.nombre }) : responder({}, 400)
+  if (url.hostname === 'appleid.apple.com') return responder({ keys: [{ ...apple.publicKey.export({ format: 'jwk' }), kid: 'llave-1', alg: 'RS256' }] })
+  return fetchDeAntes(entradaUrl, init)
+}) as typeof fetch
+
+process.env.GOOGLE_CLIENT_ID = 'id-google'
+espera((await formas()).google === "id-google" && !(await formas()).facebook, 'con el identificador de Google se enciende solo Google')
+espera((await entrarCon('google', 'g-ajena')).status === 401, 'un permiso emitido para otra app no sirve')
+espera((await entrarCon('google', 'inventado')).status === 401, 'ni uno inventado')
+espera((await entrarCon('facebook', 'f-ana')).status === 400, 'Facebook sigue apagado')
+const pedidoSinCuenta = await api('POST', '/reservas', { bolsaId: deRosa, metodoPago: 'efectivo', nombre: 'Ana' }, navegador1)
+espera(pedidoSinCuenta.status === 201, 'reserva sin cuenta, como siempre')
+const ana = await entrarCon('google', 'g-ana')
+const cuentaAna = ana.cuerpo as Entrada
+espera(ana.status === 200 && cuentaAna.clienteId === 'navegador-uno-1' && cuentaAna.nombre === 'Ana', 'entra con Google: la cuenta se queda con lo de este celular y con el nombre que ya usaba')
+const enOtro = await api('POST', '/reservas', { bolsaId: deRosa, metodoPago: 'efectivo', nombre: 'Ana' }, navegador2)
+const anaEnOtro = (await entrarCon('google', 'g-ana', navegador2)).cuerpo as Entrada
+espera(enOtro.status === 201 && anaEnOtro.clienteId === 'navegador-uno-1', 'en otro celular recibe la misma cuenta')
+const deAna = (await api('GET', '/reservas', undefined, { 'x-cliente-id': anaEnOtro.clienteId })).cuerpo as { id: string }[]
+espera(
+  [pedidoSinCuenta, enOtro].every((r) => deAna.some((x) => x.id === (r.cuerpo as { id: string }).id)),
+  'y ve los pedidos de los dos celulares, también el que hizo justo antes de entrar',
+)
+espera(((await api('GET', '/reservas', undefined, navegador2)).cuerpo as unknown[]).length === 0, 'el celular nuevo ya no los tiene sueltos')
+const beto = (await entrarCon('google', 'g-beto')).cuerpo as Entrada
+espera(beto.clienteId !== 'navegador-uno-1' && beto.nombre === 'Beto Suárez', 'otra persona en el mismo celular tiene su propia cuenta')
+espera(((await api('GET', '/reservas', undefined, { 'x-cliente-id': beto.clienteId })).cuerpo as unknown[]).length === 0, 'y no ve los pedidos de Ana')
+espera(((await entrarCon('google', 'g-ana', { 'x-cliente-id': beto.clienteId })).cuerpo as Entrada).clienteId === 'navegador-uno-1', 'Ana vuelve a entrar y recupera lo suyo')
+espera(((await api('GET', '/reservas', undefined, navegador1)).cuerpo as unknown[]).length === 2, 'sin que se le mezcle nada de Beto')
+
+process.env.FACEBOOK_APP_ID = 'id-facebook'
+espera((await entrarCon('facebook', 'f-ajena', navegador2)).status === 401, 'Facebook: un permiso de otra app no sirve')
+const anaFb = await entrarCon('facebook', 'f-ana', { 'x-cliente-id': 'navegador-cinco-5' })
+espera(anaFb.status === 200 && (anaFb.cuerpo as Entrada).nombre === 'Ana de Facebook', 'Facebook: entra con su nombre')
+
+process.env.APPLE_CLIENT_ID = 'id-apple'
+const navegador3 = { 'x-cliente-id': 'navegador-tres-3' }
+const firmada = deApple({ sub: 'apple-1', email: 'x@privaterelay.appleid.com' })
+espera((await entrarCon('apple', firmada.slice(0, -4) + 'AAAA', navegador3)).status === 401, 'Apple: con la firma alterada no entra')
+espera((await entrarCon('apple', deApple({ sub: 'apple-1', aud: 'otra-app' }), navegador3)).status === 401, 'Apple: una credencial para otra app no sirve')
+espera((await entrarCon('apple', deApple({ sub: 'apple-1', exp: Math.floor(Date.now() / 1000) - 5 }), navegador3)).status === 401, 'Apple: una vencida tampoco')
+espera((await entrarCon('apple', deApple({ sub: 'apple-1' }, 'llave-9'), navegador3)).status === 401, 'Apple: ni una firmada con una llave que Apple no publica')
+const carla = await entrarCon('apple', firmada, navegador3, 'Carla Méndez')
+espera(carla.status === 200 && (carla.cuerpo as Entrada).nombre === 'Carla Méndez', 'Apple: entra, con el nombre que da la primera vez')
+espera(((await entrarCon('apple', firmada, { 'x-cliente-id': 'navegador-cuatro-4' })).cuerpo as Entrada).nombre === 'Carla Méndez', 'Apple: la segunda vez no manda nombre y se conserva')
+globalThis.fetch = fetchDeAntes
+delete process.env.GOOGLE_CLIENT_ID
+delete process.env.FACEBOOK_APP_ID
+delete process.env.APPLE_CLIENT_ID
+
 process.env.DATABASE_URL = 'postgres://no-se-usa'
 espera((await api('POST', '/reiniciar', undefined, admin)).status === 403, 'en la base real no se puede reiniciar, ni con la clave')
 delete process.env.DATABASE_URL

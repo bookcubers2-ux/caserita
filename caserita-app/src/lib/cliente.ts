@@ -23,6 +23,18 @@ export function clienteId(): string {
   return enMemoria
 }
 
+/** Al entrar con una cuenta, este celular pasa a ser el de esa persona. */
+export function fijarClienteId(id: string) {
+  enMemoria = id
+  guardarTexto(CLAVE_ID, id)
+}
+
+/** Al cerrar sesión: el celular vuelve a ser uno cualquiera, sin los pedidos ni los datos de nadie. */
+export function olvidarCliente() {
+  fijarClienteId(nuevoId())
+  guardar(CLAVE_DATOS, { nombre: '', telefono: '' })
+}
+
 export interface DatosCliente {
   nombre: string
   telefono: string

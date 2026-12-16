@@ -54,7 +54,8 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
 
   return (
     <div className="pb-28 lg:pb-12">
-      <div className="lg:pagina lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-start lg:gap-10 lg:pt-8">
+      {/* Computadora: foto y datos lado a lado; en pantalla ancha, una tercera columna con el negocio y las opiniones. */}
+      <div className="lg:pagina lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-start lg:gap-10 lg:pt-8 2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="relative lg:sticky lg:top-[calc(var(--franja,0px)+var(--barra)+2rem)]">
           <Foto
             src={bolsa.imagen}
@@ -85,7 +86,8 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
           )}
         </div>
 
-        <div className="space-y-5 px-4 pt-5 lg:px-0 lg:pt-0">
+        <div className="space-y-5 px-4 pt-5 lg:px-0 lg:pt-0 2xl:grid 2xl:grid-cols-2 2xl:items-start 2xl:gap-10 2xl:space-y-0">
+         <div className="space-y-5">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-extrabold leading-tight text-ink lg:text-3xl">{bolsa.titulo}</h1>
@@ -120,6 +122,10 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
             </Renglon>
           </div>
 
+          <div className="hidden lg:block">{boton}</div>
+         </div>
+
+         <div className="space-y-5">
           <Enlace to={`/negocio/${vendedor.id}`} className="tap flex items-center gap-3 rounded-3xl border border-border bg-card p-4 shadow-suave">
             <span className="grid size-12 shrink-0 place-items-center rounded-full bg-brand text-lg font-extrabold text-primary-foreground">
               {vendedor.nombre.charAt(0).toUpperCase()}
@@ -136,8 +142,6 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
             <Leaf className="size-5 shrink-0 text-brand-dark" aria-hidden />
             <p className="text-sm font-semibold text-brand-dark">Con esto evitas que se boten cerca de {bolsa.kgComida.toLocaleString('es-BO')} kg de comida.</p>
           </div>
-
-          <div className="hidden lg:block">{boton}</div>
 
           <section className="space-y-3">
             <h2 className="text-lg font-extrabold text-ink">Lo que dicen los vecinos</h2>
@@ -163,6 +167,7 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
               </ul>
             </section>
           )}
+         </div>
         </div>
       </div>
 

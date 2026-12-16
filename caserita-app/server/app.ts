@@ -28,6 +28,7 @@ import {
 } from '../src/data/precios.js'
 import { celularDe, enlaceWhatsApp } from '../src/lib/celular.js'
 import { alcanzaParaQr, ERROR_HORARIO, inicioDelDia, leerHorario, MINUTOS_PARA_PAGAR } from '../src/lib/horarios.js'
+import { configurados, esProveedor, verificar } from './entrar.js'
 import * as pagosya from './pagosya.js'
 import * as tg from './telegram.js'
 
@@ -295,6 +296,48 @@ async function clienteDe(p: Peticion, datos?: { nombre?: unknown; telefono?: unk
     [id, nombre, telefono, Date.now()],
   )
   return id
+}
+
+/**
+ * Entra con Google, Facebook o Apple. La primera vez, la cuenta se queda con lo que este navegador
+ * ya había reservado; las siguientes, en cualquier celular, la app recibe el mismo cliente y ve
+ * los mismos pedidos. Lo reservado sin cuenta justo antes de entrar también pasa a la cuenta.
+ */
+async function entrar(p: Peticion): Promise<Respuesta> {
+  const d = cuerpoObj(p)
+  const proveedor = String(d.proveedor ?? '')
+  if (!esProveedor(proveedor) || !configurados()[proveedor]) throw new ErrorHttp(400, 'Esa forma de entrar todavía no está disponible')
+  const navegador = await clienteDe(p)
+  const persona = await verificar(proveedor, String(d.credencial ?? ''), typeof d.nombre === 'string' ? d.nombre : '')
+  if (!persona) throw new ErrorHttp(401, 'No pudimos confirmar tu cuenta. Inténtalo de nuevo')
+  const ahora = Date.now()
+  const deOtraCuenta = async () => Boolean(await uno('SELECT 1 AS x FROM cuentas WHERE cliente_id = $1 LIMIT 1', [navegador]))
+  const cuenta = await uno<{ cliente_id: string; nombre: string }>('SELECT cliente_id, nombre FROM cuentas WHERE proveedor = $1 AND sub = $2', [proveedor, persona.sub])
+  let clienteId = cuenta?.cliente_id
+  if (clienteId && clienteId !== navegador && !(await deOtraCuenta())) {
+    await q('UPDATE reservas SET cliente_id = $1 WHERE cliente_id = $2', [clienteId, navegador])
+    await q('UPDATE calificaciones SET cliente_id = $1 WHERE cliente_id = $2', [clienteId, navegador])
+  }
+  if (!clienteId) {
+    // Si en este navegador ya entró otra persona, la cuenta nueva empieza limpia.
+    clienteId = (await deOtraCuenta()) ? randomUUID() : navegador
+    await q(`INSERT INTO clientes (id, creado_en) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, [clienteId, ahora])
+    await q(
+      `INSERT INTO cuentas (proveedor, sub, cliente_id, nombre, correo, creada_en, vista_en) VALUES ($1,$2,$3,$4,$5,$6,$6)
+       ON CONFLICT (proveedor, sub) DO NOTHING`,
+      [proveedor, persona.sub, clienteId, persona.nombre, persona.correo, ahora],
+    )
+    // Dos toques a la vez: vale la que entró primero.
+    clienteId = (await uno<{ cliente_id: string }>('SELECT cliente_id FROM cuentas WHERE proveedor = $1 AND sub = $2', [proveedor, persona.sub]))!.cliente_id
+  }
+  // Apple dice el nombre solo la primera vez: después se conserva el que ya se guardó.
+  const nombre = persona.nombre || cuenta?.nombre || ''
+  await q('UPDATE cuentas SET nombre = $3, correo = CASE WHEN $4 = \'\' THEN correo ELSE $4 END, vista_en = $5 WHERE proveedor = $1 AND sub = $2', [
+    proveedor, persona.sub, nombre, persona.correo, ahora,
+  ])
+  await q(`UPDATE clientes SET nombre = $2 WHERE id = $1 AND nombre = '' AND $2 <> ''`, [clienteId, nombre])
+  const c = await uno<{ nombre: string; telefono: string }>('SELECT nombre, telefono FROM clientes WHERE id = $1', [clienteId])
+  return ok({ clienteId, proveedor, nombre: c?.nombre || nombre, telefono: c?.telefono ?? '', correo: persona.correo })
 }
 
 async function impacto(clienteId: string) {
@@ -1589,6 +1632,7 @@ async function reiniciar(): Promise<Respuesta> {
   await q('DELETE FROM reservas')
   await q('DELETE FROM bolsas')
   await q('DELETE FROM fotos')
+  await q('DELETE FROM cuentas')
   await q('DELETE FROM clientes')
   await q('DELETE FROM vendedores')
   await prepararEsquema(q)
@@ -1689,7 +1733,8 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
     if (b === 'pedidos' && c && d === 'no-tengo' && m === 'PATCH') return rechazarVendedor(p, c)
   }
 
-  if (a === 'pagos' && !b && m === 'GET') return ok({ qrAutomatico: pagosya.activo() })
+  if (a === 'pagos' && !b && m === 'GET') return ok({ qrAutomatico: pagosya.activo(), entrada: configurados() })
+  if (a === 'entrar' && !b && m === 'POST') return entrar(p)
   if (a === 'pagosya' && b === 'webhook' && m === 'POST') return webhookPagosYa(p)
 
   if (a === 'telegram') {

@@ -1,7 +1,11 @@
+import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { ChevronDown, House, Map, MapPin, Receipt, User } from 'lucide-react'
 import { useLugar } from '../lugar'
 import { useStore } from '../store'
+import { WHATSAPP_CASERITA } from '../data/contacto'
+import { enlaceWhatsApp } from '../lib/celular'
+import HojaIngreso from '../components/Ingreso'
 import Logotipo from '../components/Logotipo'
 import { Enlace } from '../components/ui'
 
@@ -35,7 +39,9 @@ function Globo({ cuantos }: { cuantos: number }) {
  */
 export default function MarcoVecino() {
   const { pathname } = useLocation()
-  const { reservas } = useStore()
+  const { reservas, entrada, cuenta, sesion } = useStore()
+  const [ingresando, setIngresando] = useState(false)
+  const puedeEntrar = !cuenta && Object.keys(entrada).length > 0
   const { lugar, abrirSelector } = useLugar()
   const enPestana = PESTANAS.some((p) => p.to === pathname)
   const porRecoger = reservas.filter((r) => r.estado === 'activa').length
@@ -77,26 +83,63 @@ export default function MarcoVecino() {
                 {nombre}
               </NavLink>
             ))}
+            {puedeEntrar && (
+              <button
+                type="button"
+                onClick={() => setIngresando(true)}
+                className="tap ml-2 flex h-11 items-center rounded-full bg-brand px-5 text-sm font-bold text-primary-foreground hover:bg-brand-dark"
+              >
+                Iniciar sesión
+              </button>
+            )}
           </nav>
         </div>
       </header>
+      {ingresando && <HojaIngreso onCerrar={() => setIngresando(false)} />}
 
-      <main className={enPestana ? 'pb-[calc(var(--nav)+env(safe-area-inset-bottom))]' : ''}>
+      <main className={`lg:min-h-[calc(100dvh-var(--barra)-var(--franja,0px))] ${enPestana ? 'pb-[calc(var(--nav)+env(safe-area-inset-bottom))]' : ''}`}>
         <Outlet />
       </main>
 
       {pathname !== '/mapa' && (
-        <footer className="hidden border-t border-border lg:block">
-          <div className="pagina flex flex-wrap items-center gap-x-6 gap-y-2 py-6 text-sm font-semibold text-muted-foreground">
-            <Enlace to="/como-funciona" className="hover:text-ink">
-              Cómo funciona
-            </Enlace>
-            <Enlace to="/reglas" className="hover:text-ink">
-              Reglas
-            </Enlace>
-            <Enlace to="/negocios" className="ml-auto hover:text-ink">
-              ¿Tienes un negocio de comida? <b className="text-brand-dark">Vende en Caserita</b>
-            </Enlace>
+        <footer className="hidden border-t border-border bg-card lg:block">
+          <div className="pagina grid grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))] gap-10 py-10 text-sm">
+            <div className="max-w-sm space-y-3">
+              <Logotipo conSimbolo className="text-2xl text-brand" />
+              <p className="text-muted-foreground">Comida del día con descuento en Santa Cruz de la Sierra. Reservas aquí y recoges en el negocio.</p>
+            </div>
+            <nav aria-label="Caserita" className="flex flex-col items-start gap-2.5 font-semibold text-muted-foreground">
+              <b className="text-ink">Caserita</b>
+              <Enlace to="/como-funciona" className="hover:text-ink">
+                Cómo funciona
+              </Enlace>
+              <Enlace to="/reglas" className="hover:text-ink">
+                Reglas: pagos, recojo y devoluciones
+              </Enlace>
+              <Enlace to="/mapa" className="hover:text-ink">
+                Ver el mapa
+              </Enlace>
+            </nav>
+            <nav aria-label="Para negocios" className="flex flex-col items-start gap-2.5 font-semibold text-muted-foreground">
+              <b className="text-ink">Para negocios</b>
+              <Enlace to="/negocios" className="hover:text-ink">
+                Vende en Caserita
+              </Enlace>
+              <Enlace to="/vendedor" className="hover:text-ink">
+                {sesion ? 'Ir a mi negocio' : 'Ya tengo mi código: entrar'}
+              </Enlace>
+            </nav>
+            <nav aria-label="Ayuda" className="flex flex-col items-start gap-2.5 font-semibold text-muted-foreground">
+              <b className="text-ink">Ayuda</b>
+              {WHATSAPP_CASERITA && (
+                <a href={enlaceWhatsApp(WHATSAPP_CASERITA, 'Hola, necesito ayuda con Caserita.')} target="_blank" rel="noreferrer" className="hover:text-ink">
+                  Escríbenos por WhatsApp
+                </a>
+              )}
+              <Enlace to="/pedidos" className="hover:text-ink">
+                Mis pedidos
+              </Enlace>
+            </nav>
           </div>
         </footer>
       )}

@@ -64,7 +64,10 @@ export default function Ventas() {
     <div className="pagina space-y-6 pb-10 pt-5">
       <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Mis ventas</h1>
 
-      <section className="rounded-3xl bg-brand p-6 text-primary-foreground lg:max-w-md">
+     {/* Computadora: la plata y la cuenta a la izquierda, lo que se vendió a la derecha. */}
+     <div className="space-y-6 lg:grid lg:grid-cols-[26rem_minmax(0,1fr)] lg:items-start lg:gap-8 lg:space-y-0">
+      <div className="space-y-6">
+      <section className="rounded-3xl bg-brand p-6 text-primary-foreground">
         <p className="text-base font-semibold">Hoy te reservaron</p>
         <p className="text-5xl font-extrabold">Bs {total}</p>
         <p className="mt-1 text-base">{unidades === 1 ? '1 producto' : `${unidades} productos`}</p>
@@ -79,6 +82,7 @@ export default function Ventas() {
       </section>
 
       {miCuenta && <Cuenta c={miCuenta} />}
+      </div>
 
       {vendidas.length === 0 ? (
         <Vacio titulo="Hoy todavía no vendiste">
@@ -92,7 +96,7 @@ export default function Ventas() {
       ) : (
         <section className="space-y-3">
           <h2 className="text-lg font-extrabold text-ink">Qué se vendió</h2>
-          <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-4 shadow-suave lg:max-w-2xl">
+          <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-4 shadow-suave">
             {vendidas.map((p) => (
               <li key={p.id} className="flex items-center gap-3 py-3">
                 <Foto src={p.imagen ?? ''} alt="" className="size-14 shrink-0 rounded-xl object-cover" />
@@ -108,6 +112,7 @@ export default function Ventas() {
           </ul>
         </section>
       )}
+     </div>
     </div>
   )
 }

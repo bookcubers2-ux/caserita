@@ -89,7 +89,9 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
   const cancelar = () => cancelarReserva(reserva.id).then(() => mostrarToast('Pedido cancelado. La comida volvió a la venta'))
 
   return (
-    <div className="space-y-5">
+    // Computadora: el código y lo que toca hacer a la izquierda; los pasos y los datos a la derecha.
+    <div className="space-y-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-10 lg:space-y-0">
+     <div className="space-y-5 lg:sticky lg:top-[calc(var(--franja,0px)+var(--barra)+1.5rem)]">
       <div className="flex flex-col items-center text-center">
         <span
           className={`grid size-20 place-items-center rounded-full ${recien ? 'animate-pop' : ''} ${
@@ -140,7 +142,9 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
           Reservar otra vez
         </LinkButton>
       )}
+     </div>
 
+     <div className="space-y-5">
       {activa && (
         <ol className="rounded-3xl border border-border bg-card p-5 shadow-suave">
           <Paso hecho titulo="Reservado">
@@ -242,6 +246,8 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
         </section>
       )}
 
+     </div>
+
       {pagando && activa && <ModalPagoQr reserva={reserva} onCerrar={() => setPagando(false)} />}
       {calificando && <Calificar reserva={reserva} onCerrar={() => setCalificando(false)} />}
     </div>
@@ -259,7 +265,7 @@ export default function Reserva() {
   useSondeo(reserva?.estado === 'activa', INTERVALO_SONDEO_MS * 2)
 
   return (
-    <div className="pagina max-w-xl space-y-4 pb-10 pt-3">
+    <div className="pagina max-w-xl space-y-4 pb-10 pt-3 lg:max-w-6xl">
       <Cabecera titulo="Tu pedido" volverA="/pedidos" />
       {reserva?.bolsa ? (
         <Pedido reserva={reserva} recien={recien} />

@@ -5,6 +5,7 @@ import type { BolsaConVendedor, MetodoPago } from '../types'
 import { MAX_POR_PEDIDO } from '../data/precios'
 import { celularDe } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
+import { NOMBRE_PROVEEDOR } from '../lib/cuenta'
 import { vibrar } from '../lib/compartir'
 import { alcanzaParaQr, MINUTOS_PARA_PAGAR } from '../lib/horarios'
 import { textoRecojo } from '../lib/producto'
@@ -13,14 +14,23 @@ import { hayQrPara } from '../services/pago'
 import { useStore } from '../store'
 import Foto from './Foto'
 import Hoja from './Hoja'
+import { Ingreso } from './Ingreso'
 import { Button, Casillero, Enlace } from './ui'
 
 const OPCION = 'tap flex min-h-[4.5rem] flex-col items-start justify-center gap-0.5 rounded-2xl border-2 px-4 py-3 text-left transition-colors'
 
-/** Último paso antes de reservar: cuántos, cómo paga y a nombre de quién. Los errores salen aquí mismo. */
+/** Quien eligió seguir sin cuenta no vuelve a ver la pregunta hasta que abra la app otra vez. */
+let sigueSinCuenta = false
+
+/**
+ * Lo que pasa al tocar "Reservar". Mirar no pide nada; recién aquí se pregunta cómo quiere ingresar.
+ * Después: cuántos, cómo paga y a nombre de quién. Los errores salen aquí mismo.
+ */
 export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVendedor; onCerrar: () => void }) {
   const navigate = useNavigate()
-  const { reservar, qrAutomatico } = useStore()
+  const { reservar, qrAutomatico, entrada, cuenta } = useStore()
+  const hayFormas = Object.keys(entrada).length > 0
+  const [ingresando, setIngresando] = useState(() => !cuenta && hayFormas && !sigueSinCuenta)
   const [guardados] = useState(datosCliente)
   const [nombre, setNombre] = useState(guardados.nombre)
   const [telefono, setTelefono] = useState(guardados.telefono)
@@ -57,6 +67,27 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
       setError(e instanceof ErrorApi ? e.message : 'No pudimos reservar. Inténtalo de nuevo.')
       setEnviando(false)
     }
+  }
+
+  if (ingresando) {
+    return (
+      <Hoja titulo="Inicia sesión" onCerrar={onCerrar}>
+        <Ingreso
+          texto="Elige cómo quieres ingresar para reservar."
+          onListo={() => {
+            // La cuenta trae el nombre, y el celular si ya lo había dejado antes.
+            const d = datosCliente()
+            setNombre(d.nombre)
+            setTelefono(d.telefono)
+            setIngresando(false)
+          }}
+          sinCuenta={() => {
+            sigueSinCuenta = true
+            setIngresando(false)
+          }}
+        />
+      </Hoja>
+    )
   }
 
   return (
@@ -188,6 +219,15 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
               Ver las reglas
             </Enlace>
           </p>
+          {cuenta ? (
+            <p className="text-sm font-semibold text-brand-dark">Entraste con {NOMBRE_PROVEEDOR[cuenta.proveedor]}: este pedido queda en tu cuenta.</p>
+          ) : (
+            hayFormas && (
+              <button type="button" onClick={() => setIngresando(true)} className="tap text-sm font-semibold text-brand-dark underline underline-offset-2">
+                Iniciar sesión para ver mis pedidos en cualquier celular
+              </button>
+            )
+          )}
         </section>
       </div>
     </Hoja>

@@ -16,7 +16,8 @@ import type {
   Vendedor,
 } from '../types'
 import { enDemo } from '../lib/almacen'
-import { clienteId } from '../lib/cliente'
+import { clienteId, datosCliente } from '../lib/cliente'
+import type { Entrada, Proveedor } from '../lib/cuenta'
 import { ErrorApi } from './errores'
 
 /**
@@ -105,7 +106,22 @@ export const subirComprobante = async (id: string, imagen: string) =>
     : pedir<ReservaConBolsa>(`/reservas/${id}/comprobante`, json('POST', { imagen }))
 
 /** ¿La app puede crear un QR por pedido, o se cobra con los QR fijos? */
-export const getPagos = async () => (local ? { qrAutomatico: true } : pedir<{ qrAutomatico: boolean }>('/pagos'))
+export const getPagos = async (): Promise<{ qrAutomatico: boolean; entrada?: Entrada }> =>
+  local ? { qrAutomatico: true, entrada: { google: 'ejemplo', facebook: 'ejemplo', apple: 'ejemplo' } } : pedir('/pagos')
+
+export interface CuentaAbierta {
+  clienteId: string
+  proveedor: Proveedor
+  nombre: string
+  telefono: string
+  correo: string
+}
+
+/** El servidor comprueba la credencial con Google, Facebook o Apple y dice de quién es este celular ahora. */
+export const entrarCon = async (proveedor: Proveedor, credencial: string, nombre?: string): Promise<CuentaAbierta> =>
+  local
+    ? { clienteId: clienteId(), proveedor, nombre: datosCliente().nombre || 'Vecino de ejemplo', telefono: datosCliente().telefono, correo: '' }
+    : pedir('/entrar', json('POST', { proveedor, credencial, nombre }))
 
 /** Crea el QR de este pedido, o devuelve el que sigue vigente. */
 export const crearCobro = async (id: string) =>

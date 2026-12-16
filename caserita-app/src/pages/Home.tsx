@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { ChevronDown, ChevronRight, LocateFixed, MapPin, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ChevronDown, ChevronLeft, ChevronRight, LocateFixed, MapPin, Search, X } from 'lucide-react'
 import type { BolsaConVendedor, Categoria, ReservaConBolsa } from '../types'
 import { REFRESCO_MS, useSondeo, useStore } from '../store'
 import { useLugar } from '../lugar'
@@ -76,34 +76,59 @@ function PedidoEnCurso({ reserva, otros }: { reserva: ReservaConBolsa; otros: nu
   return (
     <Enlace
       to={faltaPagar ? `/pago/${reserva.id}` : `/reserva/${reserva.id}`}
-      className="tap flex items-center gap-3 rounded-2xl bg-ink p-3 text-background shadow-lift"
+      className="tap flex items-center gap-3 rounded-2xl border border-brand/30 bg-brand-soft p-3 text-ink shadow-suave"
     >
       <Foto src={bolsa.imagen} alt="" className="size-12 shrink-0 rounded-xl object-cover" />
       <span className="min-w-0 flex-1">
         <b className="block truncate text-sm">{faltaPagar ? 'Falta pagar tu pedido' : 'Pedido por recoger'}</b>
-        <span className="block truncate text-sm opacity-85">
+        <span className="block truncate text-sm text-brand-dark">
           {faltaPagar ? `Paga hasta las ${horaCorta(reserva.pagarHasta!)}` : `${cuandoRecoge(bolsa)} · ${bolsa.vendedor.nombre}`}
           {otros > 0 && ` · y ${otros} más`}
         </span>
       </span>
-      {!faltaPagar && <span className="rounded-lg bg-background/15 px-2 py-1 font-mono text-base font-extrabold tracking-widest">{reserva.codigo}</span>}
+      {!faltaPagar && <span className="rounded-lg bg-brand px-2 py-1 font-mono text-base font-extrabold tracking-widest text-primary-foreground">{reserva.codigo}</span>}
       <ChevronRight className="size-5 shrink-0" aria-hidden />
     </Enlace>
   )
 }
 
-/** Fila que se desliza de lado. En la computadora muestra las cuatro primeras, sin deslizar. */
+const FLECHA = 'tap grid size-10 place-items-center rounded-full border border-border bg-card text-ink shadow-suave hover:bg-surface'
+
+/** Fila que se desliza de lado: con el dedo en el teléfono, con las flechas en la computadora. */
 function Destacados({ titulo, clave, filas, ahora }: { titulo: string; clave: string; filas: Fila[]; ahora: number }) {
   const ref = useScrollLateral<HTMLDivElement>(`inicio:${clave}`)
+  const [sobra, setSobra] = useState(false)
+
+  // Las flechas solo salen si hay tarjetas que no entran en la pantalla.
+  useEffect(() => {
+    const fila = ref.current
+    if (!fila) return
+    const medir = () => setSobra(fila.scrollWidth > fila.clientWidth + 4)
+    const observador = new ResizeObserver(medir)
+    observador.observe(fila)
+    return () => observador.disconnect()
+  }, [ref, filas.length])
+
+  const mover = (hacia: 1 | -1) => ref.current?.scrollBy({ left: hacia * ref.current.clientWidth * 0.85, behavior: 'smooth' })
+
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-extrabold text-ink lg:text-xl">{titulo}</h2>
-      <div
-        ref={ref}
-        className="carrusel -mx-4 px-4 pb-2 lg:mx-0 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:px-0 lg:[&>*:nth-child(n+5)]:hidden"
-      >
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-extrabold text-ink lg:text-xl">{titulo}</h2>
+        {sobra && (
+          <div className="hidden gap-2 lg:flex">
+            <button type="button" aria-label="Ver los anteriores" onClick={() => mover(-1)} className={FLECHA}>
+              <ChevronLeft className="size-5" aria-hidden />
+            </button>
+            <button type="button" aria-label="Ver los siguientes" onClick={() => mover(1)} className={FLECHA}>
+              <ChevronRight className="size-5" aria-hidden />
+            </button>
+          </div>
+        )}
+      </div>
+      <div ref={ref} className="carrusel -mx-4 px-4 pb-2 lg:mx-0 lg:gap-4 lg:px-0 lg:[scroll-padding-inline:0]">
         {filas.map(({ b }) => (
-          <TarjetaProducto key={b.id} bolsa={b} donde={clave} ahora={ahora} className="w-[17rem] lg:w-auto" />
+          <TarjetaProducto key={b.id} bolsa={b} donde={clave} ahora={ahora} className="w-[17rem]" />
         ))}
       </div>
     </section>
@@ -192,10 +217,13 @@ export default function Home() {
       </header>
 
       <div className="pagina space-y-6 pb-8 pt-4 lg:pt-8">
-        <div className="hidden lg:block">
-          <h1 className="text-3xl font-extrabold tracking-tight text-ink">Comida del día cerca de ti</h1>
-          <p className="mt-1.5 text-base text-muted-foreground">Lo que hoy sobró en buen estado, con descuento. Reservas aquí y recoges en el negocio.</p>
-          <div className="mt-5 max-w-xl [&>label]:border [&>label]:border-border">
+        {/* Computadora: el título a la izquierda y el buscador a la derecha, en la misma franja. */}
+        <div className="hidden items-end justify-between gap-10 lg:flex">
+          <div className="min-w-0">
+            <h1 className="text-3xl font-extrabold tracking-tight text-ink xl:text-4xl">Comida del día cerca de ti</h1>
+            <p className="mt-1.5 text-base text-muted-foreground">Lo que hoy sobró en buen estado, con descuento. Reservas aquí y recoges en el negocio.</p>
+          </div>
+          <div className="w-[26rem] shrink-0 xl:w-[34rem] 2xl:w-[42rem] [&>label]:border [&>label]:border-border">
             <Buscador valor={busqueda} onChange={setBusqueda} />
           </div>
         </div>
@@ -203,8 +231,8 @@ export default function Home() {
         {activos.length > 0 && <PedidoEnCurso reserva={activos[0]} otros={activos.length - 1} />}
 
         {cargando && bolsas.length === 0 && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {[0, 1, 2, 3].map((i) => (
+          <div className="rejilla">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
               <Skeleton key={i} className="h-72 rounded-3xl" />
             ))}
           </div>
@@ -214,8 +242,9 @@ export default function Home() {
 
         {bolsas.length > 0 && (
           <>
+           <div className="space-y-6 lg:flex lg:items-center lg:justify-between lg:gap-8 lg:space-y-0">
             {categorias.length > 1 && (
-              <nav aria-label="Tipos de comida" className="deslizable -mx-4 gap-4 px-4 py-1.5 lg:mx-0 lg:px-0">
+              <nav aria-label="Tipos de comida" className="deslizable -mx-4 gap-4 px-4 py-1.5 lg:mx-0 lg:min-w-0 lg:flex-1 lg:gap-6 lg:px-1">
                 {[null, ...categorias].map((c) => {
                   const activa = categoria === c
                   return (
@@ -240,7 +269,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={abrirSelector}
-                className="tap flex w-full items-center gap-3 rounded-2xl border border-ubicacion/30 bg-card p-4 text-left shadow-suave lg:max-w-xl"
+                className="tap flex w-full items-center gap-3 rounded-2xl border border-ubicacion/30 bg-card p-4 text-left shadow-suave lg:w-[26rem] lg:shrink-0 xl:w-[30rem]"
               >
                 <span className="grid size-11 shrink-0 place-items-center rounded-full bg-ubicacion/10 text-ubicacion">
                   <LocateFixed className="size-5" aria-hidden />
@@ -252,6 +281,7 @@ export default function Home() {
                 <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
               </button>
             )}
+           </div>
 
             {destacados && destacados.ofertas.length >= 3 && (
               <Destacados titulo={destacados.ofertasCerca ? 'Mejores ofertas cerca de ti' : 'Mejores ofertas de hoy'} clave="ofertas" filas={destacados.ofertas} ahora={ahora} />
@@ -285,7 +315,7 @@ export default function Home() {
               {lista.length === 0 ? (
                 <SinBolsas filtrando onLimpiar={limpiar} />
               ) : (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="rejilla">
                   {lista.map(({ b }) => (
                     <TarjetaProducto key={b.id} bolsa={b} donde="lista" ahora={ahora} />
                   ))}

@@ -106,7 +106,7 @@ export default function Pedidos() {
       {secciones.map(({ titulo, pedidos }) => (
         <section key={titulo} className="space-y-3">
           <h2 className="text-lg font-extrabold text-ink">{titulo}</h2>
-          <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <ul className="rejilla !gap-3 [--tarjeta:24rem]">
             {pedidos.map((r) => (
               <Fila key={r.id} reserva={r} />
             ))}

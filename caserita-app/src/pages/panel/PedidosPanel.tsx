@@ -320,7 +320,9 @@ export default function PedidosPanel() {
     <div className="pagina space-y-5 pb-10 pt-5">
       <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Pedidos</h1>
 
-      <div className="grid grid-cols-2 gap-2 rounded-3xl bg-brand-soft p-5 text-center lg:max-w-md">
+     {/* Computadora: los números del día y la casilla del código, lado a lado. */}
+     <div className="space-y-5 lg:flex lg:items-start lg:gap-8 lg:space-y-0">
+      <div className="grid grid-cols-2 gap-2 rounded-3xl bg-brand-soft p-5 text-center lg:w-[24rem] lg:shrink-0">
         <div>
           <p className="text-2xl font-extrabold text-brand-dark">{con('activa').length}</p>
           <p className="text-sm text-brand-dark">por entregar</p>
@@ -333,10 +335,8 @@ export default function PedidosPanel() {
         </div>
       </div>
 
-      {!panelListo && <Skeleton className="h-40 rounded-3xl lg:max-w-xl" />}
-
       {(hayAbiertos || codigo) && (
-        <section className="space-y-3 lg:max-w-xl">
+        <section className="space-y-3 lg:max-w-2xl lg:flex-1">
           <label className="block">
             <span className="text-base font-bold text-ink">¿Qué código te dice el cliente?</span>
             <span className="mt-2 flex items-center gap-2 rounded-2xl border-2 border-brand bg-card px-4 focus-within:ring-2 focus-within:ring-brand/25">
@@ -366,6 +366,9 @@ export default function PedidosPanel() {
           {conEseCodigo.map(tarjeta)}
         </section>
       )}
+     </div>
+
+      {!panelListo && <Skeleton className="h-40 rounded-3xl lg:max-w-xl" />}
 
       {panelListo && pedidosVendedor.length === 0 && (
         <Vacio titulo="Todavía no hay pedidos">
@@ -384,7 +387,7 @@ export default function PedidosPanel() {
         secciones.map(({ titulo, pedidos }) => (
           <section key={titulo} className="space-y-3">
             <h2 className="text-lg font-extrabold text-ink">{titulo}</h2>
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{pedidos.map(tarjeta)}</div>
+            <div className="rejilla !gap-3 [--tarjeta:24rem]">{pedidos.map(tarjeta)}</div>
           </section>
         ))}
     </div>

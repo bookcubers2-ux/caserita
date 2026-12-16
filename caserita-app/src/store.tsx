@@ -13,7 +13,9 @@ import type {
 } from './types'
 import * as api from './services/api'
 import { borrar, guardar, leer } from './lib/almacen'
-import { datosCliente, guardarDatosCliente } from './lib/cliente'
+import { datosCliente, fijarClienteId, guardarDatosCliente, olvidarCliente } from './lib/cliente'
+import { borrarCuenta, Cancelado, cuentaGuardada, guardarCuenta, pedirCredencial } from './lib/cuenta'
+import type { Cuenta, Entrada, Proveedor } from './lib/cuenta'
 
 const CLAVE_SESION = 'sesion-vendedor'
 
@@ -41,6 +43,13 @@ interface Store {
   refrescar: () => Promise<void>
   /** true = el servidor crea un QR por pedido; false = QR fijo por precio. */
   qrAutomatico: boolean
+  /** Con qué se puede iniciar sesión hoy. Vacío = se reserva solo con nombre y celular. */
+  entrada: Entrada
+  /** La cuenta con la que entró. Null = mira y reserva sin cuenta. */
+  cuenta: Cuenta | null
+  /** Abre la ventana de Google, Facebook o Apple. false = la cerró sin entrar. Si falla, lanza el error. */
+  entrar: (proveedor: Proveedor) => Promise<boolean>
+  salir: () => Promise<void>
   usuario: Usuario | null
   guardarUsuario: (d: { nombre: string; telefono: string }) => Promise<void>
   bolsas: BolsaConVendedor[]
@@ -100,6 +109,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [cargando, setCargando] = useState(true)
   const [errorRed, setErrorRed] = useState<string | null>(null)
   const [qrAutomatico, setQrAutomatico] = useState(false)
+  const [entrada, setEntrada] = useState<Entrada>({})
+  const [cuenta, setCuenta] = useState<Cuenta | null>(cuentaGuardada)
   const [publicaciones, setPublicaciones] = useState<Publicacion[]>([])
   const [pedidosVendedor, setPedidosVendedor] = useState<ReservaConBolsa[]>([])
   const [panelListo, setPanelListo] = useState(false)
@@ -171,6 +182,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (pagos.status === 'fulfilled' && pagos.value) {
       pagosLeidos.current = true
       setQrAutomatico(pagos.value.qrAutomatico)
+      setEntrada(pagos.value.entrada ?? {})
     }
     if (b.status === 'fulfilled') setBolsas(abiertas(b.value))
     if (r.status === 'fulfilled') setReservas(r.value)
@@ -235,6 +247,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSesion(s)
   }, [])
 
+  const entrar = useCallback(
+    async (proveedor: Proveedor) => {
+      let abierta: api.CuentaAbierta
+      try {
+        // En la práctica no hay a quién preguntarle: entra una cuenta de ejemplo.
+        const c = api.modoDemo ? { credencial: 'ejemplo' } : await pedirCredencial(proveedor, entrada[proveedor] ?? '')
+        abierta = await api.entrarCon(proveedor, c.credencial, c.nombre)
+      } catch (e) {
+        if (e instanceof Cancelado) return false
+        throw e
+      }
+      fijarClienteId(abierta.clienteId)
+      guardarDatosCliente({ nombre: abierta.nombre, telefono: abierta.telefono || datosCliente().telefono })
+      const nueva: Cuenta = { proveedor, nombre: abierta.nombre, correo: abierta.correo }
+      guardarCuenta(nueva)
+      setCuenta(nueva)
+      await cargarTodo()
+      return true
+    },
+    [entrada, cargarTodo],
+  )
+
+  const salir = useCallback(async () => {
+    borrarCuenta()
+    olvidarCliente()
+    setCuenta(null)
+    setReservas([])
+    setUsuario(null)
+    await cargarTodo()
+  }, [cargarTodo])
+
   const cargarPedidosVendedor = useCallback(async () => {
     if (!sesion) return
     try {
@@ -274,12 +317,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(
     () => ({
-      cargando, errorRed, actualizadoEn, refrescar: cargarTodo, qrAutomatico, usuario, bolsas, reservas, reservaPorId,
+      cargando, errorRed, actualizadoEn, refrescar: cargarTodo, qrAutomatico, entrada, cuenta, entrar, salir, usuario, bolsas, reservas, reservaPorId,
       sesion, entrarVendedor, salirVendedor, publicaciones, pedidosVendedor, panelListo, cargarPedidosVendedor, miCuenta,
       toast, mostrarToast, ...acciones,
     }),
     [
-      cargando, errorRed, actualizadoEn, cargarTodo, qrAutomatico, usuario, bolsas, reservas, reservaPorId,
+      cargando, errorRed, actualizadoEn, cargarTodo, qrAutomatico, entrada, cuenta, entrar, salir, usuario, bolsas, reservas, reservaPorId,
       sesion, entrarVendedor, salirVendedor, publicaciones, pedidosVendedor, panelListo, cargarPedidosVendedor, miCuenta,
       toast, mostrarToast, acciones,
     ],

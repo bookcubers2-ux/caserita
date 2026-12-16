@@ -88,7 +88,9 @@ export default function Negocio() {
         <Corazon vendedor={negocio} className="!bg-transparent !shadow-none" />
       </Cabecera>
 
-      <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-suave lg:max-w-2xl">
+     {/* Computadora: los datos del negocio y sus opiniones a la izquierda, su comida de hoy a la derecha. */}
+     <div className="space-y-6 lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start lg:gap-x-8 lg:space-y-0 xl:grid-cols-[26rem_minmax(0,1fr)]">
+      <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-suave">
         <div className="flex items-center gap-4">
           <span className="grid size-16 shrink-0 place-items-center rounded-full bg-brand text-2xl font-extrabold text-primary-foreground">
             {negocio.nombre.charAt(0).toUpperCase()}
@@ -115,14 +117,14 @@ export default function Negocio() {
         </EnlaceExterno>
       </section>
 
-      <section className="space-y-3">
+      <section className="space-y-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         <h2 className="text-lg font-extrabold text-ink">Hoy tiene</h2>
         {suyas.length === 0 ? (
-          <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground lg:max-w-2xl">
+          <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground">
             Hoy todavía no publicó nada. Tócale el corazón y lo encuentras rápido en tus favoritos cuando publique.
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="rejilla">
             {suyas.map((b) => (
               <TarjetaProducto key={b.id} bolsa={b} donde="negocio" ahora={ahora} />
             ))}
@@ -130,10 +132,11 @@ export default function Negocio() {
         )}
       </section>
 
-      <section className="space-y-3 lg:max-w-2xl">
+      <section className="space-y-3 lg:col-start-1 lg:pt-6">
         <h2 className="text-lg font-extrabold text-ink">Lo que dicen los vecinos</h2>
         <Opiniones vendedorId={negocio.id} />
       </section>
+     </div>
     </div>
   )
 }
