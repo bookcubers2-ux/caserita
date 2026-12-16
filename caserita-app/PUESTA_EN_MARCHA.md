@@ -89,11 +89,19 @@ Son las reglas que el vecino y la casera leen en `https://www.caserita.shop/regl
 
 Desde diciembre de 2026 la app tiene dos partes que no se mezclan. Quien compra entra a `https://www.caserita.shop` y solo ve la tienda (Inicio, Mapa, Pedidos, Perfil). Quien vende tiene su propia entrada: `https://www.caserita.shop/negocios` explica cómo funciona y `https://www.caserita.shop/vendedor` es su panel (Productos, Pedidos, Ventas), con la etiqueta «Negocios» arriba y su propio menú. Agregar un producto son cinco preguntas, una por pantalla: foto, qué es, precio, cuántos y hasta qué hora, y revisar. Después, en Productos, se cambia cuántos quedan con − y +, se pone en pausa con el interruptor y se vuelve a vender lo de otro día con «Vender hoy». En la tienda solo hay una línea discreta, en Perfil, que lleva a la parte de negocios. `https://www.caserita.shop/demo` abre una demostración con datos de ejemplo que no toca nada real.
 
-En `https://www.caserita.shop/caseras` (pide la clave de administrador) se agregan los negocios, se corrigen sus datos, se ve su código de 6 números y se les manda por WhatsApp. Ahí también se cambia un código o se pone un negocio en pausa. El código no se escribe en ningún archivo: el repositorio es público.
+En `https://www.caserita.shop/caseras` (pide la clave de administrador) se agregan los negocios, se corrigen sus datos, se ve su código de 8 números y se les manda por WhatsApp. Ahí también se cambia un código o se pone un negocio en pausa. El código no se escribe en ningún archivo: el repositorio es público.
 
 El negocio entra en `https://www.caserita.shop/vendedor`, escribe su código y queda conectado en ese celular: desde entonces la app le abre directo en su panel. Quien prueba códigos al azar queda bloqueado 15 minutos al décimo intento.
 
 Cuando entra un pedido, el mensaje de Telegram trae el botón **Avisar a la casera**: abre su WhatsApp con el texto ya escrito. Hace falta que su celular esté en `/caseras`.
+
+**Avisos al celular.** Son gratis y no hay nada que configurar: la llave con la que Caserita los firma sale de `CASERITA_SECRETO`.
+- El negocio los activa en su panel («Avisos de pedidos nuevos»): le suena cada pedido nuevo y cada cancelación aunque tenga la app cerrada.
+- El vecino los activa en su pedido («¿Te avisamos si cambia algo?») o en Perfil: se entera al momento si el negocio no tiene su comida, si el equipo cancela el pedido o cuando se lo entregan (con el enlace para calificar).
+- Con la tienda vacía, «Avísame cuando haya comida» le avisa cuando alguien publica: uno cada 4 horas como mucho.
+- En iPhone solo funcionan con Caserita agregada a la pantalla de inicio; la app explica cómo.
+- Si se cambia `CASERITA_SECRETO`, cada celular se vuelve a anotar solo al abrir la app. Al cambiarle el código a un negocio, el celular viejo deja de recibir sus pedidos.
+- Al equipo le sigue llegando todo por Telegram.
 
 El WhatsApp de Caserita va en `src/data/contacto.ts`. Mientras esté vacío, la app no muestra ningún botón de ayuda.
 
@@ -131,6 +139,7 @@ Para probar Telegram en local, crear `caserita-app/.env` con las variables del `
 ## Archivos nuevos
 
 - `api/index.ts`: la función de Vercel. Todo `/api/*` entra por aquí.
+- `server/avisos.ts`: avisos al celular (cifrado RFC 8291 y firma RFC 8292). `src/lib/avisos.ts` y `src/components/Avisos.tsx`: activarlos en la app. `public/actualizar.js`: los muestra aunque la app esté cerrada.
 - `server/pagosya.ts`: conexión con PagosYa. `src/components/PanelQrAutomatico.tsx`: la pantalla del QR por pedido.
 - `src/lib/horarios.ts` y `src/data/precios.ts`: las reglas de horario, precio y comisión. Las usan la app, la API y el modo demo.
 - `src/pages/Cuentas.tsx` y `Caseras.tsx` (equipo), con `src/components/PantallaEquipo.tsx` y `src/lib/useEquipo.ts`; `src/pages/Reglas.tsx`; `src/lib/explicarPedido.ts` (qué se le dice al vecino en cada caso).

@@ -10,6 +10,7 @@ import { useTitulo } from '../lib/useTitulo'
 import { useLugar } from '../lugar'
 import { useStore, useUsuario } from '../store'
 import Hoja from '../components/Hoja'
+import { ComoInstalar, FilaAvisos } from '../components/Avisos'
 import HojaIngreso from '../components/Ingreso'
 import HojaClave from '../components/HojaClave'
 import Logotipo from '../components/Logotipo'
@@ -204,6 +205,7 @@ export default function Perfil() {
             <button type="button" onClick={() => compartir('En Caserita hay comida del día con descuento en Santa Cruz. Mira qué hay hoy:', '/')} className={OPCION}>
               <Opcion icono={<Share2 className="size-5" aria-hidden />}>Compartir Caserita</Opcion>
             </button>
+            <FilaAvisos className={OPCION} />
             {!yaInstalada && (puedeInstalar || esIphone) && (
               <button type="button" onClick={() => (puedeInstalar ? void instalar() : setComoInstalar(true))} className={OPCION}>
                 <Opcion icono={<Download className="size-5" aria-hidden />}>Instalar la app</Opcion>
@@ -258,15 +260,7 @@ export default function Perfil() {
 
       {editando && <HojaDatos onCerrar={() => setEditando(false)} />}
       {cambiandoClave && <HojaClave onCerrar={() => setCambiandoClave(false)} />}
-      {comoInstalar && (
-        <Hoja titulo="Caserita en tu iPhone" onCerrar={() => setComoInstalar(false)}>
-          <ol className="list-decimal space-y-3 pl-5 text-base text-ink">
-            <li>Abre esta página en Safari.</li>
-            <li>Toca el botón Compartir, el cuadrado con una flecha hacia arriba.</li>
-            <li>Elige «Agregar a inicio».</li>
-          </ol>
-        </Hoja>
-      )}
+      {comoInstalar && <ComoInstalar onCerrar={() => setComoInstalar(false)} />}
     </div>
   )
 }

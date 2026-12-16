@@ -13,6 +13,7 @@ import { comoLlegar, queLleva } from '../lib/producto'
 import { useTitulo } from '../lib/useTitulo'
 import { ETIQUETA_ESTADO, hayQrPara, INTERVALO_SONDEO_MS } from '../services/pago'
 import Calificar from '../components/Calificar'
+import { ActivarAvisos } from '../components/Avisos'
 import Confirmar from '../components/Confirmar'
 import ModalPagoQr from '../components/ModalPagoQr'
 import { Button, Cabecera, CodigoBox, Enlace, EnlaceExterno, GhostButton, LinkButton, Skeleton, Vacio } from '../components/ui'
@@ -109,6 +110,7 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
           <Navigation className="size-5" aria-hidden /> Cómo llegar
         </EnlaceExterno>
       )}
+      {porRecoger && <ActivarAvisos para="pedidos" titulo="¿Te avisamos si cambia algo?" />}
       {entregada && (
         <Button full onClick={() => setCalificando(true)}>
           <Star className="size-5" aria-hidden />

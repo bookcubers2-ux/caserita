@@ -23,6 +23,7 @@ const PUNTOS: Punto[] = [
   ['Quién lo ve', 'El negocio que te entrega ve tu nombre, tu celular y tu pedido. El equipo de Caserita ve lo mismo para ayudarte; los avisos de pedidos le llegan al equipo por Telegram.'],
   ['Si pagas con QR', 'Al servicio de cobro solo le mandamos el monto y el número del pedido. Tu nombre y tu celular no salen de Caserita.'],
   ['Tu ubicación', 'Se usa solo en tu celular, para ordenar lo que tienes cerca. No se envía ni se guarda en Caserita.'],
+  ['Avisos', 'Si los activas, tu navegador nos da una dirección para enviártelos. Viajan cifrados por el servicio de tu navegador (Google, Apple, Mozilla o Microsoft) y solo tu celular puede leerlos. Los apagas en Perfil cuando quieras.'],
   ['En tu celular', 'Caserita guarda en tu navegador un número que reconoce a tu celular, tu nombre, tus favoritos y lo último que viste, para abrir rápido y funcionar con mala señal. No usamos publicidad ni programas que te sigan por internet.'],
   ['Dónde se guarda', 'En los servidores que Caserita usa para funcionar (Vercel y Neon). No vendemos tus datos ni se los damos a nadie para publicidad.'],
   ['Borrar tus datos', 'Escríbenos por WhatsApp y borramos tu nombre, tu celular, tu correo y tu cuenta. Los pedidos quedan sin tus datos, solo para cuadrar las cuentas con los negocios.'],

@@ -13,6 +13,7 @@ import type {
 } from './types'
 import * as api from './services/api'
 import { borrar, guardar, leer } from './lib/almacen'
+import { apagarAvisos, sincronizarAvisos } from './lib/avisos'
 import { datosCliente, fijarClienteId, guardarDatosCliente, olvidarCliente } from './lib/cliente'
 import { borrarCuenta, Cancelado, cuentaGuardada, guardarCuenta, pedirCredencial } from './lib/cuenta'
 import type { Cuenta, Entrada, Proveedor } from './lib/cuenta'
@@ -139,6 +140,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const salirVendedor = useCallback(() => {
+    // Este celular deja de enterarse de los pedidos de ese negocio.
+    void apagarAvisos('negocio')
     borrar(CLAVE_SESION)
     api.fijarTokenVendedor(null)
     setSesion(null)
@@ -211,6 +214,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [cargarNegocio])
 
   useEffect(() => {
+    void sincronizarAvisos(['pedidos', 'novedades'])
+  }, [])
+
+  useEffect(() => {
     void cargarTodo()
     // Al volver a la app, por ejemplo desde la del banco, lo que se ve puede ser de hace horas.
     const alVolver = () => {
@@ -255,6 +262,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const abrirSesion = useCallback(
     async (abierta: api.CuentaAbierta) => {
       fijarClienteId(abierta.clienteId)
+      void sincronizarAvisos(['pedidos', 'novedades'])
       guardarDatosCliente({ nombre: abierta.nombre, telefono: abierta.telefono || datosCliente().telefono })
       const nueva: Cuenta = { proveedor: abierta.proveedor, nombre: abierta.nombre, correo: abierta.correo }
       guardarCuenta(nueva)
@@ -292,6 +300,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const salir = useCallback(async () => {
     borrarCuenta()
     olvidarCliente()
+    // Los avisos de pedidos siguen al celular, ahora sin cuenta: los de la cuenta ya no le llegan.
+    void sincronizarAvisos(['pedidos', 'novedades'])
     setCuenta(null)
     setReservas([])
     setUsuario(null)

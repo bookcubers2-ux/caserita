@@ -22,6 +22,7 @@
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { q, uno, type Fila } from './db.js'
 import { codigoNuevo, prepararEsquema } from './esquema.js'
+import { enviar as enviarAviso, llavePublica, suscripcionValida, type Aviso, type Suscripcion } from './avisos.js'
 import { PLANTILLA_POR_CATEGORIA } from '../src/data/seed.js'
 import {
   COMISION_PCT, ERROR_PRECIO, ERROR_PRECIO_NORMAL, MAX_POR_PEDIDO, precioNormalValido, precioValido,
@@ -439,6 +440,101 @@ async function avisarPedido(titulo: string, id: string): Promise<void> {
   const b = await bolsaDe(r)
   const falta = celularDe(b.v_telefono ?? '') ? '' : `\n\nEste negocio no tiene WhatsApp guardado. Agrégalo en ${APP_URL()}/caseras`
   await tg.enviarMensaje(`${titulo}\n\n${textoPedido(r, b)}${falta}`, botonesPedido(r, b))
+  const pagado = r.estado_pago === 'pagado'
+  await Promise.all([
+    avisarAlCelular({ vendedorId: r.vendedor_id }, {
+      titulo: `Pedido nuevo · ${r.codigo}`,
+      texto: `${queLleva(r, b)} · Bs ${r.total} · ${pagado ? 'ya pagó con QR' : 'cobra en efectivo'}`,
+      url: '/vendedor/pedidos',
+      etiqueta: `pedido-${r.id}`,
+    }),
+    pagado && avisarAlCelular({ clienteId: r.cliente_id }, { titulo: 'Pago confirmado', texto: `Tu código para recoger: ${r.codigo}`, url: `/reserva/${r.id}`, etiqueta: `pedido-${r.id}` }),
+  ])
+}
+
+/**
+ * Aviso al celular del negocio o del vecino, si lo pidió. Va a todos sus celulares; el que ya no lo
+ * quiere se borra. Nunca falla hacia afuera: un aviso que no llega no frena un pedido.
+ */
+async function avisarAlCelular(a: { clienteId?: string; vendedorId?: string }, aviso: Aviso): Promise<void> {
+  try {
+    const filas = a.vendedorId
+      ? await q<Suscripcion & Fila>('SELECT endpoint, p256dh, auth FROM avisos WHERE vendedor_id = $1', [a.vendedorId])
+      : await q<Suscripcion & Fila>('SELECT endpoint, p256dh, auth FROM avisos WHERE cliente_id = $1', [a.clienteId ?? ''])
+    await Promise.all(filas.map((s) => avisarA(s, aviso)))
+  } catch (e) {
+    console.error('[avisos]', e)
+  }
+}
+
+async function avisarA(s: Suscripcion, aviso: Aviso): Promise<void> {
+  const r = await enviarAviso(s, aviso, SECRETO(), APP_URL())
+  if (r === 'vencida') await q('DELETE FROM avisos WHERE endpoint = $1', [s.endpoint])
+  if (r === 'ok') await q('UPDATE avisos SET usado_en = $2 WHERE endpoint = $1', [s.endpoint, Date.now()])
+}
+
+/**
+ * Este celular quiere avisos: de sus pedidos, de cuando haya comida (que también incluye sus
+ * pedidos) o de los pedidos de su negocio. Se vuelve a mandar cada vez que se abre la app:
+ * así sigue al día si el navegador cambia la dirección o la persona entra con otra cuenta.
+ */
+async function guardarAvisos(p: Peticion): Promise<Respuesta> {
+  const d = cuerpoObj(p)
+  const para = d.para
+  if (para !== 'pedidos' && para !== 'novedades' && para !== 'negocio') throw new ErrorHttp(400, 'Falta para qué son los avisos')
+  const s: Partial<Suscripcion> = { endpoint: d.endpoint as string, p256dh: d.p256dh as string, auth: d.auth as string }
+  if (!suscripcionValida(s)) throw new ErrorHttp(400, 'Este celular no puede recibir avisos')
+  // Volver a mandar el mismo celular (cada vez que se abre la app) no tiene tope. Uno nuevo, o el aviso
+  // de prueba que sale hacia afuera, sí: así nadie llena la tabla de direcciones inventadas.
+  const yaEstaba = await uno('SELECT 1 FROM avisos WHERE endpoint = $1', [s.endpoint])
+  if ((!yaEstaba || d.probar === true) && p.cabecera('x-real-ip')) await anotarIntento(conexion(p, 'avisos'), INTENTOS_RESERVA)
+  const vendedorId = para === 'negocio' ? await vendedorDe(p) : null
+  const clienteId = para === 'negocio' ? null : await clienteDe(p)
+  await q(
+    `INSERT INTO avisos (endpoint, p256dh, auth, cliente_id, vendedor_id, novedades, creado_en) VALUES ($1, $2, $3, $4::text, $5::text, $6::boolean, $7)
+     ON CONFLICT (endpoint) DO UPDATE SET p256dh = $2, auth = $3, cliente_id = COALESCE($4::text, avisos.cliente_id),
+       vendedor_id = COALESCE($5::text, avisos.vendedor_id), novedades = avisos.novedades OR $6::boolean`,
+    [s.endpoint, s.p256dh, s.auth, clienteId, vendedorId, para === 'novedades', Date.now()],
+  )
+  // Al activarlos en el panel, uno de prueba: el negocio ve en ese momento cómo le van a llegar.
+  if (d.probar === true && vendedorId) {
+    await avisarA(s, { titulo: 'Avisos activados', texto: 'Así te va a llegar cada pedido nuevo.', url: '/vendedor/pedidos', etiqueta: 'avisos' })
+  }
+  return { status: 204, cuerpo: undefined }
+}
+
+/** Ya no quiere esos avisos en este celular. Apagar los de sus pedidos apaga también los de comida nueva. */
+async function quitarAvisos(p: Peticion): Promise<Respuesta> {
+  const d = cuerpoObj(p)
+  const endpoint = typeof d.endpoint === 'string' ? d.endpoint : ''
+  const cambio = {
+    negocio: 'vendedor_id = NULL',
+    pedidos: 'cliente_id = NULL, novedades = FALSE',
+    novedades: 'novedades = FALSE',
+  }[String(d.para)]
+  if (!cambio) throw new ErrorHttp(400, 'Falta qué avisos apagar')
+  await q(`UPDATE avisos SET ${cambio} WHERE endpoint = $1`, [endpoint])
+  await q('DELETE FROM avisos WHERE endpoint = $1 AND cliente_id IS NULL AND vendedor_id IS NULL AND NOT novedades', [endpoint])
+  return { status: 204, cuerpo: undefined }
+}
+
+/** Quien pidió «Avísame cuando haya comida»: uno cada 4 horas como mucho, para no cansar. */
+const NOVEDADES_CADA_MS = 4 * 3_600_000
+async function avisarNovedad(aviso: Aviso): Promise<void> {
+  try {
+    const ahora = Date.now()
+    // Se marca antes de mandar: si dos negocios publican a la vez, el aviso sale una sola vez.
+    // De a 500 por publicación como mucho: los que falten lo reciben con la siguiente.
+    const filas = await q<Suscripcion & Fila>(
+      `UPDATE avisos SET novedades_en = $1 WHERE endpoint IN (
+         SELECT endpoint FROM avisos WHERE novedades AND novedades_en < $2 ORDER BY novedades_en LIMIT 500
+       ) RETURNING endpoint, p256dh, auth`,
+      [ahora, ahora - NOVEDADES_CADA_MS],
+    )
+    await Promise.all(filas.map((s) => avisarA(s, aviso)))
+  } catch (e) {
+    console.error('[avisos]', e)
+  }
 }
 
 const MOTIVO_DEVOLUCION: Record<string, string> = {
@@ -648,6 +744,7 @@ async function cancelarReserva(p: Peticion, id: string): Promise<Respuesta> {
     const b = await bolsaDe(r)
     const mensaje = `Hola, ${b.v_nombre}. El pedido ${r.codigo} (${queLleva(r, b)}) se canceló: ya no lo guardes.`
     await tg.enviarMensaje(`↩️ <b>EL VECINO CANCELÓ</b>\n\n${textoPedido(r, b)}`, { inline_keyboard: [[botonNegocio(b, mensaje)]] })
+    await avisarAlCelular({ vendedorId: r.vendedor_id }, { titulo: `Pedido cancelado · ${r.codigo}`, texto: `${queLleva(r, b)} volvió a la venta`, url: '/vendedor/pedidos', etiqueta: `pedido-${r.id}` })
   } else if (r.estado_pago === 'verificando') {
     await tg.enviarMensaje(`↩️ El cliente canceló el pedido <code>${id}</code> antes de la verificación.`)
   }
@@ -1002,6 +1099,8 @@ async function crearPublicacion(p: Peticion): Promise<Respuesta> {
       recojo.recojoInicio, recojo.recojoFin, recojo.cierraEn, Math.round(cantidad), imagen, plantilla.kgComida, plantilla.kgCO2, ahora],
   )
   const pubs = await publicacionesDeHoy(vendedorId)
+  const v = await uno<{ nombre: string }>('SELECT nombre FROM vendedores WHERE id = $1', [vendedorId])
+  await avisarNovedad({ titulo: 'Hay comida en Caserita', texto: `${titulo.slice(0, 80)} en ${v?.nombre ?? 'un negocio'} · Bs ${precio}`, url: `/bolsa/${id}`, etiqueta: 'novedades' })
   return ok(pubs.find((x) => x.id === id), 201)
 }
 
@@ -1037,6 +1136,12 @@ async function rechazarVendedor(p: Peticion, id: string): Promise<Respuesta> {
       celular ? { inline_keyboard: [[{ text: '📲 Avisar al vecino', url: enlaceWhatsApp(celular, mensaje) }]] } : undefined,
     )
   }
+  await avisarAlCelular({ clienteId: r.cliente_id }, {
+    titulo: 'Tu pedido se canceló',
+    texto: `${(await bolsaDe(r)).v_nombre} ya no lo tiene: no vayas.${devolver > 0 ? ` Te devolvemos Bs ${devolver}.` : ''}`,
+    url: `/reserva/${r.id}`,
+    etiqueta: `pedido-${r.id}`,
+  })
   return ok(await armarReserva(r, true))
 }
 
@@ -1050,7 +1155,16 @@ async function entregarVendedor(p: Peticion, id: string): Promise<Respuesta> {
     await marcarEntregada(id)
     await tg.enviarMensaje(avisoEntregado(r))
   } else await entregarSinConfirmar(r, r.metodo_pago === 'efectivo' || cuerpoObj(p).enEfectivo)
-  return ok(await armarReserva((await leer())!, true))
+  const despues = (await leer())!
+  if (despues.estado === 'entregada') {
+    await avisarAlCelular({ clienteId: despues.cliente_id }, {
+      titulo: '¡Buen provecho!',
+      texto: `¿Qué tal estuvo? Califica a ${(await bolsaDe(despues)).v_nombre}`,
+      url: `/reserva/${id}?calificar=1`,
+      etiqueta: `pedido-${id}`,
+    })
+  }
+  return ok(await armarReserva(despues, true))
 }
 
 const avisoEntregado = (r: FilaReserva) =>
@@ -1506,6 +1620,14 @@ async function webhookTelegram(p: Peticion): Promise<Respuesta> {
     await botones()
     const { cerrado, devolver } = await cancelarYDevolver(id, 'caserita')
     await tg.responderCallback(cb.id, cerrado ? 'Pedido cancelado' : 'Este pedido ya estaba cerrado')
+    if (cerrado) {
+      await avisarAlCelular({ clienteId: r.cliente_id }, {
+        titulo: 'Tu pedido se canceló',
+        texto: `Lo canceló el equipo de Caserita.${devolver > 0 ? ` Te devolvemos Bs ${devolver}.` : ''}`,
+        url: `/reserva/${id}`,
+        etiqueta: `pedido-${id}`,
+      })
+    }
     if (devolver > 0) {
       const yaPagada = r.liquidacion_id ? '. Ojo: esta venta ya se le había pagado al negocio' : ''
       await avisarDevolucion((await reservaPorId(id))!, devolver, MOTIVO_DEVOLUCION.equipo + yaPagada)
@@ -1751,7 +1873,12 @@ async function guardarCasera(p: Peticion, id?: string): Promise<Respuesta> {
 async function cambiarCasera(p: Peticion, id: string): Promise<Respuesta> {
   const d = cuerpoObj(p)
   if (typeof d.activo === 'boolean') await q('UPDATE vendedores SET activo = $1 WHERE id = $2', [d.activo, id])
-  if (d.codigoNuevo === true) await q('UPDATE vendedores SET pin = $1 WHERE id = $2', [await codigoLibre(), id])
+  if (d.codigoNuevo === true) {
+    await q('UPDATE vendedores SET pin = $1 WHERE id = $2', [await codigoLibre(), id])
+    // El celular que tenía el código viejo deja de enterarse de los pedidos.
+    await q('UPDATE avisos SET vendedor_id = NULL WHERE vendedor_id = $1', [id])
+    await q('DELETE FROM avisos WHERE cliente_id IS NULL AND vendedor_id IS NULL AND NOT novedades')
+  }
   return caseraPorId(id)
 }
 
@@ -1759,6 +1886,7 @@ async function cambiarCasera(p: Peticion, id: string): Promise<Respuesta> {
 async function reiniciar(): Promise<Respuesta> {
   if (process.env.DATABASE_URL) throw new ErrorHttp(403, 'En la base real no se puede reiniciar')
   await q('DELETE FROM calificaciones')
+  await q('DELETE FROM avisos')
   await q('DELETE FROM devoluciones')
   await q('DELETE FROM liquidaciones')
   await q('DELETE FROM cobros')
@@ -1867,7 +1995,11 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
   }
 
   // El correo siempre está: no depende de ningún servicio de afuera.
-  if (a === 'pagos' && !b && m === 'GET') return ok({ qrAutomatico: pagosya.activo(), entrada: { ...configurados(), correo: 'si' } })
+  if (a === 'pagos' && !b && m === 'GET') {
+    return ok({ qrAutomatico: pagosya.activo(), entrada: { ...configurados(), correo: 'si' }, avisos: llavePublica(SECRETO()) })
+  }
+  if (a === 'avisos' && !b && m === 'POST') return guardarAvisos(p)
+  if (a === 'avisos' && !b && m === 'DELETE') return quitarAvisos(p)
   if (a === 'entrar' && !b && m === 'POST') return entrar(p)
   if (a === 'correo' && !c && m === 'POST') {
     if (b === 'buscar') return buscarCorreo(p)

@@ -9,7 +9,7 @@ import { EnlaceExterno, LinkButton } from '../components/ui'
 
 const PASOS = [
   { Icono: Camera, titulo: 'Publicas en un minuto', texto: 'Le sacas una foto, pones el precio de hoy, cuántos te quedan y hasta qué hora se recoge.' },
-  { Icono: BellRing, titulo: 'Te llega el pedido', texto: 'Lo ves en tu panel con el nombre del cliente y un código de cuatro números. Con el panel abierto, suena; si no, te escribimos por WhatsApp.' },
+  { Icono: BellRing, titulo: 'Te llega el pedido', texto: 'Suena en tu celular aunque tengas la app cerrada. En tu panel ves el nombre del cliente y un código de cuatro números.' },
   { Icono: HandCoins, titulo: 'Entregas y cobras', texto: 'El cliente pasa por tu local, te dice su código y se lleva su comida.' },
 ]
 

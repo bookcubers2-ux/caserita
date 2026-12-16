@@ -3,6 +3,8 @@ import { WHATSAPP_CASERITA } from '../data/contacto'
 import { enlaceWhatsApp } from '../lib/celular'
 import { useLugar } from '../lugar'
 import { useStore } from '../store'
+import { usePuedeAvisar } from '../lib/avisos'
+import { AvisameCuandoHaya } from './Avisos'
 import Simbolo from './Simbolo'
 import { Button, EnlaceExterno, GhostButton, LinkButton, Vacio } from './ui'
 
@@ -10,6 +12,7 @@ import { Button, EnlaceExterno, GhostButton, LinkButton, Vacio } from './ui'
 export default function SinBolsas({ filtrando = false, onLimpiar }: { filtrando?: boolean; onLimpiar?: () => void }) {
   const { errorRed, refrescar } = useStore()
   const { lugar } = useLugar()
+  const puedeAvisar = usePuedeAvisar()
 
   if (filtrando) {
     return (
@@ -43,7 +46,8 @@ export default function SinBolsas({ filtrando = false, onLimpiar }: { filtrando?
         Vuelve más tarde o te avisamos cuando haya.
       </p>
       <div className="mt-5 space-y-3">
-        {WHATSAPP_CASERITA && (
+        {puedeAvisar && <AvisameCuandoHaya />}
+        {puedeAvisar === false && WHATSAPP_CASERITA && (
           <EnlaceExterno href={enlaceWhatsApp(WHATSAPP_CASERITA, aviso)} variant="brand">
             <MessageCircle className="size-5" aria-hidden /> Avísame por WhatsApp
           </EnlaceExterno>

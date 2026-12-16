@@ -3,6 +3,7 @@ import { Check, Loader, PackageCheck, Phone, Star, X } from 'lucide-react'
 import type { ReservaConBolsa } from '../../types'
 import { ErrorApi } from '../../services/api'
 import { useStore } from '../../store'
+import { useAvisos } from '../../lib/avisos'
 import { horaCorta } from '../../lib/horarios'
 import { queLleva } from '../../lib/producto'
 import { useTitulo } from '../../lib/useTitulo'
@@ -278,6 +279,7 @@ function useEntregaConDeshacer(onError: (r: ReservaConBolsa, texto: string) => v
 
 export default function PedidosPanel() {
   const { pedidosVendedor, panelListo, rechazarPedido, mostrarToast } = useStore()
+  const avisos = useAvisos('negocio').estado
   const [aviso, setAviso] = useState<{ id: string; texto: string } | null>(null)
   const [codigo, setCodigo] = useState('')
   const alFallar = useCallback((r: ReservaConBolsa, texto: string) => setAviso({ id: r.id, texto }), [])
@@ -372,7 +374,7 @@ export default function PedidosPanel() {
       {panelListo && pedidosVendedor.length === 0 && (
         <Vacio titulo="Todavía no hay pedidos">
           <p className="mt-1 text-sm text-muted-foreground">
-            Deja esta pantalla abierta: suena cuando llega uno.
+            {avisos === 'activos' ? 'Cuando llegue uno, suena en tu celular.' : 'Deja esta pantalla abierta: suena cuando llega uno.'}
           </p>
           <div className="mt-5">
             <LinkButton to="/vendedor" variant="brand">

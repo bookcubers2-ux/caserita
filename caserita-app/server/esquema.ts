@@ -162,6 +162,15 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
   await run(`ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS clave TEXT NOT NULL DEFAULT ''`)
   // Códigos equivocados de los últimos minutos, para frenar a quien los prueba uno por uno.
   await run(`CREATE TABLE IF NOT EXISTS intentos (quien TEXT NOT NULL, creado_en BIGINT NOT NULL)`)
+  // Celulares que pidieron avisos: de sus pedidos (cliente_id), de cuando haya comida (novedades)
+  // o de los pedidos de su negocio (vendedor_id). Uno puede pedir varias cosas.
+  await run(`CREATE TABLE IF NOT EXISTS avisos (
+    endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+    cliente_id TEXT, vendedor_id TEXT, novedades BOOLEAN NOT NULL DEFAULT FALSE, novedades_en BIGINT NOT NULL DEFAULT 0,
+    creado_en BIGINT NOT NULL, usado_en BIGINT NOT NULL DEFAULT 0
+  )`)
+  await run(`CREATE INDEX IF NOT EXISTS idx_avisos_cliente ON avisos(cliente_id)`)
+  await run(`CREATE INDEX IF NOT EXISTS idx_avisos_vendedor ON avisos(vendedor_id)`)
 
   // Los de 4 números estuvieron a la vista en el repositorio, y los de 6 se pueden adivinar probando
   // desde muchas conexiones: todos pasan a 8 (cien millones de combinaciones).

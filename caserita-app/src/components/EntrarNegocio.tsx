@@ -58,7 +58,7 @@ export default function EntrarNegocio() {
           onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, NUMEROS))}
           inputMode="numeric"
           autoComplete="one-time-code"
-          placeholder="••••••"
+          placeholder="••••••••"
           className="min-h-14 w-full bg-transparent text-center font-mono text-3xl font-extrabold tracking-[0.25em] text-ink placeholder:text-border focus:outline-none"
         />
       </label>

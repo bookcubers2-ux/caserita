@@ -106,8 +106,19 @@ export const subirComprobante = async (id: string, imagen: string) =>
     : pedir<ReservaConBolsa>(`/reservas/${id}/comprobante`, json('POST', { imagen }))
 
 /** ¿La app puede crear un QR por pedido, o se cobra con los QR fijos? */
-export const getPagos = async (): Promise<{ qrAutomatico: boolean; entrada?: Entrada }> =>
+export const getPagos = async (): Promise<{ qrAutomatico: boolean; entrada?: Entrada; avisos?: string }> =>
   local ? { qrAutomatico: true, entrada: { google: 'ejemplo', correo: 'si' } } : pedir('/pagos')
+
+/** Avisos al celular: este celular quiere (o ya no quiere) avisos de sus pedidos, de comida nueva o de su negocio. */
+export interface PedidoDeAvisos {
+  endpoint: string
+  p256dh: string
+  auth: string
+  para: 'pedidos' | 'novedades' | 'negocio'
+  probar?: boolean
+}
+export const guardarAvisos = (s: PedidoDeAvisos) => pedir<void>('/avisos', json('POST', s))
+export const quitarAvisos = (endpoint: string, para: PedidoDeAvisos['para']) => pedir<void>('/avisos', json('DELETE', { endpoint, para }))
 
 export interface CuentaAbierta {
   clienteId: string

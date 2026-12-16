@@ -13,7 +13,7 @@ delete process.env.PAGOSYA_API_KEY
 delete process.env.PAGOSYA_WEBHOOK_SECRET
 process.env.PAGOSYA_URL = 'https://pagosya.prueba'
 
-import { createHmac } from 'node:crypto'
+import { createDecipheriv, createECDH, createHmac, createPublicKey, hkdfSync, randomBytes, verify, type ECDH } from 'node:crypto'
 const { manejar } = await import('./app.ts')
 
 const reloj = Date.now
@@ -1028,6 +1028,163 @@ espera(
   (await api('POST', '/reservas', { bolsaId: 'no-existe', metodoPago: 'efectivo', nombre: 'Otra' }, { 'x-cliente-id': 'nav-otra-red-1', 'x-real-ip': '10.0.0.25' })).status === 404,
   'otra conexión sigue pudiendo',
 )
+
+console.log('25. avisos al celular')
+{
+  // El ejemplo del estándar (RFC 8291, apéndice A): con las mismas llaves y la misma sal, el mismo mensaje
+  // byte por byte. Así se sabe que Chrome, Safari y Firefox pueden abrir lo que manda Caserita.
+  const { cifrar } = await import('./avisos.ts')
+  const b = (s: string) => Buffer.from(s, 'base64url')
+  const salida = cifrar(
+    Buffer.from('When I grow up, I want to be a watermelon'),
+    { endpoint: '', p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' },
+    { privada: b('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'), sal: b('DGv6ra1nlYgDCS1FRnbzlw') },
+  )
+  espera(
+    salida.toString('base64url') ===
+      'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN',
+    'el cifrado da exactamente el mensaje del ejemplo del estándar (RFC 8291)',
+  )
+}
+// Celulares de mentira con sus llaves, como las haría el navegador, y el buzón de Google que recibe lo que sale.
+type Celular = { endpoint: string; p256dh: string; auth: string; ecdh: ECDH; secreto: Buffer }
+const celular = (nombre: string): Celular => {
+  const ecdh = createECDH('prime256v1')
+  ecdh.generateKeys()
+  const secreto = randomBytes(16)
+  return { endpoint: `https://fcm.googleapis.com/fcm/send/${nombre}`, p256dh: ecdh.getPublicKey().toString('base64url'), auth: secreto.toString('base64url'), ecdh, secreto }
+}
+const partes = (c: Celular) => ({ endpoint: c.endpoint, p256dh: c.p256dh, auth: c.auth })
+const buzon: { endpoint: string; cabeceras: Headers; cuerpo: Buffer }[] = []
+const vencidos = new Set<string>()
+const caidos = new Set<string>()
+const fetchSinBuzon = globalThis.fetch
+globalThis.fetch = (async (entradaUrl: string, init: RequestInit = {}) => {
+  const url = String(entradaUrl)
+  if (!url.startsWith('https://fcm.googleapis.com/')) return fetchSinBuzon(entradaUrl, init)
+  if (caidos.has(url)) throw new Error('sin señal')
+  if (vencidos.has(url)) return new Response('', { status: 410 })
+  buzon.push({ endpoint: url, cabeceras: new Headers(init.headers), cuerpo: Buffer.from(init.body as Uint8Array) })
+  return new Response('', { status: 201 })
+}) as typeof fetch
+
+type Aviso = { titulo: string; texto: string; url: string; etiqueta: string }
+/** Lo que hace el celular al recibirlo: descifrarlo con su llave privada (RFC 8291). */
+function abrirAviso(c: Celular, cuerpo: Buffer): Aviso {
+  const sal = cuerpo.subarray(0, 16)
+  const largo = cuerpo[20]
+  const delServidor = cuerpo.subarray(21, 21 + largo)
+  const cifrado = cuerpo.subarray(21 + largo)
+  const ikm = Buffer.from(hkdfSync('sha256', c.ecdh.computeSecret(delServidor), c.secreto, Buffer.concat([Buffer.from('WebPush: info\0'), c.ecdh.getPublicKey(), delServidor]), 32))
+  const llave = Buffer.from(hkdfSync('sha256', ikm, sal, Buffer.from('Content-Encoding: aes128gcm\0'), 16))
+  const nonce = Buffer.from(hkdfSync('sha256', ikm, sal, Buffer.from('Content-Encoding: nonce\0'), 12))
+  const d = createDecipheriv('aes-128-gcm', llave, nonce)
+  d.setAuthTag(cifrado.subarray(cifrado.length - 16))
+  const claro = Buffer.concat([d.update(cifrado.subarray(0, cifrado.length - 16)), d.final()])
+  return JSON.parse(claro.subarray(0, claro.lastIndexOf(2)).toString()) as Aviso
+}
+const recibidos = (c: Celular) => buzon.filter((m) => m.endpoint === c.endpoint).map((m) => abrirAviso(c, m.cuerpo))
+const ultimo = (c: Celular) => recibidos(c).at(-1)
+
+const llaveAvisos = ((await api('GET', '/pagos')).cuerpo as { avisos: string }).avisos
+const publica = Buffer.from(llaveAvisos, 'base64url')
+espera(publica.length === 65 && publica[0] === 4, 'la app recibe la llave pública para suscribirse')
+const llaveParaVerificar = createPublicKey({
+  key: { kty: 'EC', crv: 'P-256', x: publica.subarray(1, 33).toString('base64url'), y: publica.subarray(33).toString('base64url') },
+  format: 'jwk',
+})
+/** El buzón solo entrega avisos firmados por quien tiene la llave privada (RFC 8292). */
+function firmaValida(h: Headers): boolean {
+  const m = /^vapid t=([^,]+), k=(.+)$/.exec(h.get('authorization') ?? '')
+  if (!m || m[2] !== llaveAvisos) return false
+  const [cabeza, datos, firma] = m[1].split('.')
+  const d = JSON.parse(Buffer.from(datos, 'base64url').toString()) as { aud: string; exp: number; sub: string }
+  const ahora = Date.now() / 1000
+  return (
+    verify('sha256', Buffer.from(`${cabeza}.${datos}`), { key: llaveParaVerificar, dsaEncoding: 'ieee-p1363' }, Buffer.from(firma, 'base64url')) &&
+    d.aud === 'https://fcm.googleapis.com' && d.exp > ahora && d.exp <= ahora + 86_400 && d.sub.startsWith('https://')
+  )
+}
+
+const negocio25 = (await crear({ nombre: 'Pensión Aviso', telefono: '76500025' })).cuerpo as Casera
+const tokenAviso = { 'x-vendedor-token': ((await entra(negocio25.codigo, '10.0.0.250')).cuerpo as { token: string }).token }
+const delNegocio = celular('negocio-25')
+const suscribir = (c: Celular, para: string, cab: Record<string, string>, extra: Record<string, unknown> = {}) => api('POST', '/avisos', { ...partes(c), para, ...extra }, cab)
+espera((await suscribir({ ...delNegocio, endpoint: 'https://otro.ejemplo/fcm/send/x' }, 'negocio', tokenAviso)).status === 400, 'solo se aceptan buzones de verdad (Google, Apple, Mozilla, Microsoft)')
+espera((await suscribir({ ...delNegocio, p256dh: 'corta' }, 'negocio', tokenAviso)).status === 400, 'ni llaves que no son de un celular')
+espera((await suscribir(delNegocio, 'cualquiera', tokenAviso)).status === 400, 'hay que decir para qué son')
+espera((await suscribir(delNegocio, 'negocio', {})).status === 401, 'los de un negocio piden su código')
+espera((await suscribir(delNegocio, 'negocio', tokenAviso, { probar: true })).status === 204, 'el negocio activa los avisos')
+const prueba25 = buzon.at(-1)!
+espera(
+  ultimo(delNegocio)?.titulo === 'Avisos activados' && firmaValida(prueba25.cabeceras) &&
+    prueba25.cabeceras.get('content-encoding') === 'aes128gcm' && Number(prueba25.cabeceras.get('ttl')) > 0,
+  'y le llega uno de prueba, cifrado para su celular y firmado por Caserita',
+)
+
+const comprador = { 'x-cliente-id': 'vecino-avisos-25' }
+const delVecino = celular('vecino-25')
+espera((await suscribir(delVecino, 'pedidos', comprador)).status === 204 && buzon.length === 1, 'el vecino los activa, sin aviso de prueba')
+{
+  const desde = (i: number, ip: string) => suscribir(celular(`relleno-${i}`), 'pedidos', { 'x-cliente-id': `relleno-25-${i}`, 'x-real-ip': ip })
+  const estados: number[] = []
+  for (let i = 0; i < 21; i++) estados.push((await desde(i, '10.0.0.125')).status)
+  const repetido = []
+  for (let i = 0; i < 25; i++) repetido.push((await suscribir(delVecino, 'pedidos', { ...comprador, 'x-real-ip': '10.0.0.126' })).status)
+  espera(estados.slice(0, 20).every((s) => s === 204) && estados[20] === 429 && repetido.every((s) => s === 204),
+    'celulares nuevos desde una conexión tienen tope; volver a mandar el mismo al abrir la app, no')
+}
+const buzonAntes = buzon.length
+const publicar25 = async (titulo: string) => (await publicar('13:00-16:00', { titulo }, tokenAviso)).id
+const sopa25 = await publicar25('Sopa de maní')
+espera(buzon.length === buzonAntes, 'publicar no le avisa a quien no pidió «Avísame cuando haya»')
+const curioso = celular('curioso-25')
+await suscribir(curioso, 'novedades', { 'x-cliente-id': 'vecino-curioso-25' })
+const majadito = await publicar25('Majadito')
+espera(ultimo(curioso)?.titulo === 'Hay comida en Caserita' && Boolean(ultimo(curioso)?.texto.includes('Majadito')) && ultimo(curioso)?.url === `/bolsa/${majadito}`, 'a quien pidió «Avísame cuando haya» le llega la comida nueva')
+await publicar25('Locro')
+espera(recibidos(curioso).length === 1, 'y no le llega otro enseguida: uno cada 4 horas como mucho')
+
+const reservar25 = async (bolsaId: string, quien = comprador) =>
+  (await api('POST', '/reservas', { bolsaId, metodoPago: 'efectivo', nombre: 'Rosario', telefono: '70025025' }, quien)).cuerpo as { id: string; codigo: string }
+const p1 = await reservar25(sopa25)
+espera(ultimo(delNegocio)?.titulo === `Pedido nuevo · ${p1.codigo}` && Boolean(ultimo(delNegocio)?.texto.includes('cobra en efectivo')) && ultimo(delNegocio)?.url === '/vendedor/pedidos', 'al negocio le suena cada pedido nuevo, aunque tenga la app cerrada')
+espera(recibidos(delVecino).length === 0, 'al vecino no le llega nada por su propio pedido en efectivo')
+await api('PATCH', `/vendedor/pedidos/${p1.id}/no-tengo`, undefined, tokenAviso)
+espera(ultimo(delVecino)?.titulo === 'Tu pedido se canceló' && Boolean(ultimo(delVecino)?.texto.includes('Pensión Aviso')) && ultimo(delVecino)?.url === `/reserva/${p1.id}`, 'si el negocio no lo tiene, el vecino se entera al momento y no va en vano')
+const p2 = await reservar25(majadito)
+await api('PATCH', `/vendedor/pedidos/${p2.id}/entregar`, { enEfectivo: true }, tokenAviso)
+espera(ultimo(delVecino)?.titulo === '¡Buen provecho!' && ultimo(delVecino)?.url === `/reserva/${p2.id}?calificar=1`, 'al entregarlo, el aviso lleva a calificar')
+const p3 = await reservar25(majadito)
+const antesDeCancelar = recibidos(delNegocio).length
+espera((await api('DELETE', `/reservas/${p3.id}`, undefined, comprador)).status === 204, 'el vecino cancela')
+espera(recibidos(delNegocio).length === antesDeCancelar + 1 && ultimo(delNegocio)?.titulo === `Pedido cancelado · ${p3.codigo}`, 'y al negocio le avisa que ya no lo guarde')
+const etiquetas = recibidos(delNegocio).filter((a) => a.titulo.includes(p3.codigo)).map((a) => a.etiqueta)
+espera(etiquetas.length === 2 && etiquetas[0] === etiquetas[1], 'los avisos de un mismo pedido se reemplazan en vez de amontonarse')
+
+caidos.add(delNegocio.endpoint)
+espera(Boolean((await reservar25(majadito, { 'x-cliente-id': 'vecino-avisos-25b' })).codigo), 'si el buzón no responde, el pedido se hace igual')
+caidos.delete(delNegocio.endpoint)
+vencidos.add(delNegocio.endpoint)
+await reservar25(majadito, { 'x-cliente-id': 'vecino-avisos-25c' })
+vencidos.delete(delNegocio.endpoint)
+const antesDeVencer = recibidos(delNegocio).length
+await reservar25(majadito, { 'x-cliente-id': 'vecino-avisos-25d' })
+espera(recibidos(delNegocio).length === antesDeVencer, 'un celular que ya no los quiere (desinstaló) se borra solo')
+
+await suscribir(delNegocio, 'negocio', tokenAviso)
+const codigo25 = ((await api('PATCH', `/admin/caseras/${negocio25.id}`, { codigoNuevo: true }, admin)).cuerpo as Casera).codigo
+const tokenAviso2 = { 'x-vendedor-token': ((await entra(codigo25, '10.0.0.251')).cuerpo as { token: string }).token }
+const antesDelCodigo = recibidos(delNegocio).length
+await reservar25(majadito, { 'x-cliente-id': 'vecino-avisos-25e' })
+espera(recibidos(delNegocio).length === antesDelCodigo, 'al cambiarle el código al negocio, el celular viejo deja de enterarse')
+
+espera((await api('DELETE', '/avisos', { endpoint: delVecino.endpoint, para: 'pedidos' }, comprador)).status === 204, 'el vecino los apaga')
+const antesDeApagar = recibidos(delVecino).length
+const p4 = await reservar25(majadito)
+espera(Boolean(p4.codigo), 'sigue pudiendo pedir')
+espera((await api('PATCH', `/vendedor/pedidos/${p4.id}/no-tengo`, undefined, tokenAviso2)).status === 200 && recibidos(delVecino).length === antesDeApagar, 'y aunque el negocio cancele, ya no le llega nada')
+globalThis.fetch = fetchSinBuzon
 
 process.env.DATABASE_URL = 'postgres://no-se-usa'
 espera((await api('POST', '/reiniciar', undefined, admin)).status === 403, 'en la base real no se puede reiniciar, ni con la clave')

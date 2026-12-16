@@ -6,9 +6,11 @@ import { borrar, guardarTexto } from '../lib/almacen'
 import { prepararSonido, sonar } from '../lib/avisar'
 import { enlaceWhatsApp } from '../lib/celular'
 import { vibrar } from '../lib/compartir'
+import { sincronizarAvisos } from '../lib/avisos'
 import { useIr } from '../lib/navegar'
 import { useSondeo, useStore } from '../store'
 import Confirmar from '../components/Confirmar'
+import { ActivarAvisos } from '../components/Avisos'
 import EntrarNegocio from '../components/EntrarNegocio'
 import Hoja from '../components/Hoja'
 import Logotipo from '../components/Logotipo'
@@ -79,6 +81,7 @@ export default function MarcoPanel() {
     if (!sesion) return
     guardarTexto(CLAVE_MODO, 'negocio')
     void cargarPedidosVendedor()
+    void sincronizarAvisos(['negocio'])
     // El navegador solo deja sonar después de un toque.
     document.addEventListener('pointerdown', prepararSonido, { once: true })
     return () => document.removeEventListener('pointerdown', prepararSonido)
@@ -156,6 +159,15 @@ export default function MarcoPanel() {
       </Barra>
 
       <main className="pb-[calc(var(--nav)+env(safe-area-inset-bottom))]">
+        {/* Sin esto, el negocio solo se entera de un pedido con el panel abierto. */}
+        <ActivarAvisos
+          para="negocio"
+          titulo="Avisos de pedidos nuevos"
+          texto="Suenan aunque cierres la app."
+          conInstalar
+          despuesDeInstalar="Ábrela desde tu pantalla de inicio, entra con tu código y activa los avisos."
+          className="pagina pt-4"
+        />
         <Outlet />
       </main>
 
