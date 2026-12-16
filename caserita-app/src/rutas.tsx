@@ -14,6 +14,7 @@ import NoEncontrado, { AlgoFallo } from './pages/NoEncontrado'
 import Pago from './pages/Pago'
 import Pedidos from './pages/Pedidos'
 import Perfil from './pages/Perfil'
+import Privacidad from './pages/Privacidad'
 import Reglas from './pages/Reglas'
 import Reserva from './pages/Reserva'
 import Nuevo from './pages/panel/Nuevo'
@@ -59,6 +60,7 @@ export const rutas = createBrowserRouter([
           { path: 'reserva/:id', element: <Reserva /> },
           { path: 'pago/:id', element: <Pago /> },
           { path: 'reglas', element: <Reglas /> },
+          { path: 'privacidad', element: <Privacidad /> },
           { path: 'como-funciona', element: <ComoFunciona /> },
         ],
       },

@@ -4,7 +4,7 @@ import { COMISION_PCT, MAX_POR_PEDIDO } from '../data/precios'
 import { enlaceWhatsApp } from '../lib/celular'
 import { MINUTOS_PARA_PAGAR } from '../lib/horarios'
 import { useTitulo } from '../lib/useTitulo'
-import { Cabecera, EnlaceExterno } from '../components/ui'
+import { Cabecera, Enlace, EnlaceExterno } from '../components/ui'
 
 type Regla = [que: string, texto: string]
 
@@ -65,6 +65,9 @@ export default function Reglas({ para = 'vecino' }: { para?: 'vecino' | 'negocio
         <>
           <Lista titulo="Si compras" reglas={SI_COMPRAS} />
           <Lista titulo="Tus datos" reglas={TUS_DATOS} />
+          <Enlace to="/privacidad" className="block text-sm font-semibold text-brand-dark underline underline-offset-2">
+            Todo sobre tus datos y cómo pedir que los borremos
+          </Enlace>
         </>
       )}
       {WHATSAPP_CASERITA && (

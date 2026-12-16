@@ -116,8 +116,8 @@ export default function MarcoVecino() {
               <Enlace to="/reglas" className="hover:text-ink">
                 Reglas: pagos, recojo y devoluciones
               </Enlace>
-              <Enlace to="/mapa" className="hover:text-ink">
-                Ver el mapa
+              <Enlace to="/privacidad" className="hover:text-ink">
+                Privacidad
               </Enlace>
             </nav>
             <nav aria-label="Para negocios" className="flex flex-col items-start gap-2.5 font-semibold text-muted-foreground">

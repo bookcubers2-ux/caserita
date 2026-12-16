@@ -90,7 +90,10 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto: string; onListo:
         <Enlace to="/reglas" className="font-semibold text-brand-dark underline underline-offset-2">
           reglas de Caserita
         </Enlace>
-        . Solo usamos tu nombre y tu correo para reconocerte.
+        . Solo usamos tu nombre y tu correo para reconocerte.{' '}
+        <Enlace to="/privacidad" className="font-semibold text-brand-dark underline underline-offset-2">
+          Tus datos
+        </Enlace>
       </p>
     </div>
   )
