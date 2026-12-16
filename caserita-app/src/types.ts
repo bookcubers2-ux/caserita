@@ -222,7 +222,7 @@ export interface DatosCasera {
 /** Un negocio como lo administra el equipo. */
 export interface Casera extends DatosCasera {
   id: string
-  /** Los 6 números con los que entra a su panel. */
+  /** Los 8 números con los que entra a su panel. */
   codigo: string
   /** false = en pausa: no entra a su panel y su comida no se muestra. */
   activo: boolean

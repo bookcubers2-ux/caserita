@@ -492,6 +492,9 @@ async function crearReserva(p: Peticion): Promise<Respuesta> {
   if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > MAX_POR_PEDIDO) {
     throw new ErrorHttp(400, `En un pedido puedes llevar de 1 a ${MAX_POR_PEDIDO}`)
   }
+  // Tope por conexión: el de pedidos sin pagar es por navegador, y un programa podría cambiar de
+  // navegador en cada pedido hasta reservar toda la comida de la ciudad sin ir a recogerla.
+  if (p.cabecera('x-real-ip')) await anotarIntento(conexion(p, 'reserva'), INTENTOS_RESERVA)
   // Un celular vacío no borra el que ya teníamos guardado.
   const clienteId = await clienteDe(p, { nombre: datos.nombre, telefono: datos.telefono || undefined })
   if (metodo === 'qr') {
@@ -722,7 +725,7 @@ async function anotarIntento(quien: string, maximo = INTENTOS_MAXIMOS): Promise<
 
 async function entrarVendedor(p: Peticion): Promise<Respuesta> {
   const pin = String(cuerpoObj(p).pin ?? '').trim()
-  if (!/^\d{6}$/.test(pin)) throw new ErrorHttp(400, 'El código de tu negocio tiene 6 números')
+  if (!/^\d{8}$/.test(pin)) throw new ErrorHttp(400, 'El código de tu negocio tiene 8 números')
   const quien = conexion(p)
   await anotarIntento(quien)
   const v = await uno<{ id: string; nombre: string; tipo: string; direccion: string }>(
@@ -738,6 +741,8 @@ async function entrarVendedor(p: Peticion): Promise<Respuesta> {
 
 // Por conexión se cuenta todo, con margen: muchos celulares de una misma red salen por la misma dirección.
 const INTENTOS_CORREO = 30
+/** Reservas por conexión cada 15 minutos. Una familia pide 2 o 3; 20 deja aire para una red compartida. */
+const INTENTOS_RESERVA = 20
 const MAL_CORREO = 'Revisa tu correo: parece que le falta algo'
 const porCuenta = (correo: string) => firmar(`clave:${correo}`)
 

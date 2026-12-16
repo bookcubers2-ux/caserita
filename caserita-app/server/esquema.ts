@@ -8,7 +8,7 @@ type Consulta = (sql: string, params?: unknown[]) => Promise<Fila[]>
  * Código con el que cada casera entra a su panel. Se sortea y vive solo en la base:
  * el código de la app es público, así que aquí nunca puede haber uno escrito.
  */
-export const codigoNuevo = () => String(randomInt(1_000_000)).padStart(6, '0')
+export const codigoNuevo = () => String(randomInt(100_000_000)).padStart(8, '0')
 
 export async function prepararEsquema(run: Consulta): Promise<void> {
   await run(`
@@ -163,8 +163,9 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
   // Códigos equivocados de los últimos minutos, para frenar a quien los prueba uno por uno.
   await run(`CREATE TABLE IF NOT EXISTS intentos (quien TEXT NOT NULL, creado_en BIGINT NOT NULL)`)
 
-  // Los códigos de 4 números estuvieron a la vista en el repositorio: se cambian por otros.
-  for (const v of await run(`SELECT id FROM vendedores WHERE length(pin) <> 6`)) {
+  // Los de 4 números estuvieron a la vista en el repositorio, y los de 6 se pueden adivinar probando
+  // desde muchas conexiones: todos pasan a 8 (cien millones de combinaciones).
+  for (const v of await run(`SELECT id FROM vendedores WHERE length(pin) <> 8`)) {
     await run('UPDATE vendedores SET pin = $1 WHERE id = $2', [codigoNuevo(), v.id])
   }
   // Las caseras y la comida de muestra son para desarrollar: en la base real solo entran las de verdad.

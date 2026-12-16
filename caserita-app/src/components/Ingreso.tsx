@@ -7,7 +7,7 @@ import { modoDemo } from '../services/api'
 import { ErrorApi } from '../services/errores'
 import { enlaceWhatsApp } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
-import { NOMBRE_PROVEEDOR, preparar, PROVEEDORES } from '../lib/cuenta'
+import { appQueEncierra, NOMBRE_PROVEEDOR, preparar, PROVEEDORES } from '../lib/cuenta'
 import type { Proveedor } from '../lib/cuenta'
 import { useStore } from '../store'
 import Hoja from './Hoja'
@@ -218,6 +218,8 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo
 
   const elegir = async (p: Proveedor) => {
     setError('')
+    const encierra = p === 'google' ? appQueEncierra() : null
+    if (encierra) return setError(`Desde ${encierra}, Google no deja entrar. Toca ⋯ arriba y elige «Abrir en el navegador», o sigue con tu correo.`)
     setAbriendo(p)
     try {
       if (await entrar(p)) return onListo()

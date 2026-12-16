@@ -68,8 +68,8 @@ console.log('2. la casera entra con su código')
 type Casera = { id: string; nombre: string; telefono: string; codigo: string; activo: boolean }
 const caseras = (await api('GET', '/admin/caseras', undefined, admin)).cuerpo as Casera[]
 const codigoDe = (id: string) => caseras.find((c) => c.id === id)!.codigo
-espera(caseras.length === 9 && caseras.every((c) => /^\d{6}$/.test(c.codigo)) && new Set(caseras.map((c) => c.codigo)).size === 9, 'cada una tiene un código propio de 6 números')
-const malPin = await api('POST', '/vendedor/entrar', { pin: codigoDe('v7') === '000000' ? '000001' : '000000' })
+espera(caseras.length === 9 && caseras.every((c) => /^\d{8}$/.test(c.codigo)) && new Set(caseras.map((c) => c.codigo)).size === 9, 'cada una tiene un código propio de 8 números')
+const malPin = await api('POST', '/vendedor/entrar', { pin: codigoDe('v7') === '00000000' ? '00000001' : '00000000' })
 espera(malPin.status === 401, 'código equivocado rechazado')
 espera((await api('POST', '/vendedor/entrar', { pin: '4207' })).status === 400, 'los viejos de 4 números ya no sirven')
 const entrada = await api('POST', '/vendedor/entrar', { pin: codigoDe('v7') })
@@ -804,7 +804,7 @@ espera((await api('POST', '/admin/caseras', nueva)).status === 401, 'sin la clav
 espera((await Promise.all([{ nombre: ' ' }, { telefono: '3345678' }, { telefono: '' }, { lat: -63.2, lng: -17.8 }, { lat: '' }].map(crear))).every((x) => x.status === 400), 'con datos incompletos o la ubicación al revés, no se guarda')
 const alta = await crear({})
 const rosa = alta.cuerpo as Casera
-espera(alta.status === 201 && /^\d{6}$/.test(rosa.codigo) && rosa.telefono === '76543210', 'se crea con su código')
+espera(alta.status === 201 && /^\d{8}$/.test(rosa.codigo) && rosa.telefono === '76543210', 'se crea con su código')
 const entra = async (codigo: string, ip = '10.0.0.1') => api('POST', '/vendedor/entrar', { pin: codigo }, { 'x-real-ip': ip })
 const tokenRosa = { 'x-vendedor-token': ((await entra(rosa.codigo)).cuerpo as { token: string }).token }
 const deRosa = (await publicar('13:00-16:00', { titulo: 'Majadito' }, tokenRosa)).id
@@ -820,7 +820,7 @@ espera(!(await enLista(deRosa)) && (await entra(otroCodigo)).status === 401 && (
 await cambiar({ activo: true })
 espera((await enLista(deRosa)) && (await api('GET', '/vendedor/pedidos', undefined, tokenRosa2)).status === 200, 'y al reactivarla vuelve todo')
 const prueba = []
-for (let i = 0; i < 11; i++) prueba.push((await entra(otroCodigo === '000000' ? '000001' : '000000', '10.0.0.9')).status)
+for (let i = 0; i < 11; i++) prueba.push((await entra(otroCodigo === '00000000' ? '00000001' : '00000000', '10.0.0.9')).status)
 espera(prueba.slice(0, 10).every((x) => x === 401) && prueba[10] === 429, 'quien prueba códigos se bloquea al décimo intento')
 espera((await entra(otroCodigo, '10.0.0.9')).status === 429 && (await entra(otroCodigo, '10.0.0.2')).status === 200, 'solo esa conexión, no las demás')
 pasan(15 * 60 + 1)
@@ -1017,6 +1017,17 @@ espera((await correo23('crear', { correo: 'nora@correo.prueba', clave: 'pitahaya
 espera(((await buscar23('nadie23@correo.prueba')).entraCon ?? null) === null, 'un correo sin ninguna cuenta no entra con nada')
 globalThis.fetch = fetchSinGoogle
 delete process.env.GOOGLE_CLIENT_ID
+
+console.log('24. reservar tiene tope por conexión')
+const estados24: number[] = []
+for (let i = 0; i < 21; i++) {
+  estados24.push((await api('POST', '/reservas', { bolsaId: 'no-existe', metodoPago: 'efectivo', nombre: 'Bot' }, { 'x-cliente-id': `nav-bot-${i}-xx`, 'x-real-ip': '10.0.0.24' })).status)
+}
+espera(estados24.slice(0, 20).every((s) => s === 404) && estados24[20] === 429, 'desde una misma conexión, la reserva 21 en 15 minutos se frena, aunque cambie de navegador')
+espera(
+  (await api('POST', '/reservas', { bolsaId: 'no-existe', metodoPago: 'efectivo', nombre: 'Otra' }, { 'x-cliente-id': 'nav-otra-red-1', 'x-real-ip': '10.0.0.25' })).status === 404,
+  'otra conexión sigue pudiendo',
+)
 
 process.env.DATABASE_URL = 'postgres://no-se-usa'
 espera((await api('POST', '/reiniciar', undefined, admin)).status === 403, 'en la base real no se puede reiniciar, ni con la clave')

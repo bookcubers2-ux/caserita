@@ -58,8 +58,8 @@ interface Estado {
   vendedorActual: string | null
 }
 
-/** Códigos para entrar a los negocios de muestra: 100001, 100002... Los de verdad se sortean. */
-const PIN_DEMO = new Map(VENDEDORES.map((v, i) => [String(100001 + i), v.id]))
+/** Códigos para entrar a los negocios de muestra: 10000001, 10000002... Los de verdad se sortean. */
+const PIN_DEMO = new Map(VENDEDORES.map((v, i) => [String(10000001 + i), v.id]))
 
 // La versión sube cuando cambia el catálogo de muestra o la forma del estado.
 const CLAVE = 'estado:v9'

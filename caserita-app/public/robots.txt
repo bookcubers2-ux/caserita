@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /vendedor
+Disallow: /cuentas
+Disallow: /caseras
+Disallow: /demo
+Disallow: /reserva/
+Disallow: /pago/
+
+Sitemap: https://www.caserita.shop/sitemap.xml

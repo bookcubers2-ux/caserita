@@ -21,6 +21,20 @@ export const NOMBRE_PROVEEDOR: Record<Proveedor, string> = { google: 'Google', f
 /** Para «Entraste con …». */
 export const NOMBRE_FORMA: Record<Forma, string> = { ...NOMBRE_PROVEEDOR, correo: 'tu correo' }
 
+/**
+ * Instagram, Facebook, TikTok y otras abren los enlaces en su propio navegador, y desde ahí Google no
+ * deja entrar (muestra un error). Dice cuál es, para explicarle a la persona cómo salir. Null si no.
+ */
+export function appQueEncierra(ua = typeof navigator === 'undefined' ? '' : navigator.userAgent): string | null {
+  if (/Instagram/i.test(ua)) return 'Instagram'
+  if (/FBAN|FBAV|FB_IAB|FBIOS|Messenger/i.test(ua)) return 'Facebook'
+  if (/musical_ly|BytedanceWebview|TikTok|trill_/i.test(ua)) return 'TikTok'
+  if (/LinkedInApp/i.test(ua)) return 'LinkedIn'
+  if (/Snapchat/i.test(ua)) return 'Snapchat'
+  if (/\bLine\//.test(ua)) return 'LINE'
+  return null
+}
+
 export interface Cuenta {
   proveedor: Forma
   nombre: string

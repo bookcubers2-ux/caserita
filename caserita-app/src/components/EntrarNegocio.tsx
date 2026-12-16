@@ -7,9 +7,9 @@ import { useStore } from '../store'
 import { useTitulo } from '../lib/useTitulo'
 import { Button, GhostButton } from './ui'
 
-const NUMEROS = 6
+const NUMEROS = 8
 /** El negocio de muestra con el que se prueba el panel en la demostración. */
-const CODIGO_DE_EJEMPLO = '100009'
+const CODIGO_DE_EJEMPLO = '10000009'
 
 /**
  * Puerta del panel: el negocio entra con su código, que le manda el equipo por WhatsApp.
