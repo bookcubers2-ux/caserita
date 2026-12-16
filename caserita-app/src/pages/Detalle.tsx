@@ -133,10 +133,12 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
             <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
           </Enlace>
 
-          <section className="space-y-3">
-            <h2 className="text-lg font-extrabold text-ink">Lo que dicen los vecinos</h2>
-            <Opiniones vendedorId={vendedor.id} cuantas={3} />
-          </section>
+          {vendedor.rating > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-extrabold text-ink">Lo que dicen los vecinos</h2>
+              <Opiniones vendedorId={vendedor.id} cuantas={3} />
+            </section>
+          )}
 
           {otros.length > 0 && (
             <section className="space-y-3">

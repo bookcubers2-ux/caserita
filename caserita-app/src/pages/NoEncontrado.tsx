@@ -11,7 +11,6 @@ export default function NoEncontrado() {
         <MapPinOff className="size-9" aria-hidden />
       </span>
       <h1 className="text-2xl font-extrabold text-ink">Esta página no existe</h1>
-      <p className="text-base text-muted-foreground">El enlace que abriste no lleva a ninguna parte. Vuelve al inicio para ver qué hay hoy en Santa Cruz.</p>
       <div className="mt-2 w-full">
         <LinkButton to="/" variant="brand">
           Ir al inicio

@@ -180,7 +180,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
             </div>
           </section>
         )}
-        {!hayQr && !alcanza && <p className="text-sm text-muted-foreground">Se paga en efectivo al recoger.</p>}
+        {!hayQr && <p className="text-sm text-muted-foreground">Se paga en efectivo al recoger.</p>}
 
         <section className="space-y-2">
           <h3 className="text-base font-bold text-ink">Tus datos</h3>

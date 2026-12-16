@@ -1,4 +1,4 @@
-import { ChevronRight, Receipt, WifiOff } from 'lucide-react'
+import { ChevronRight, Receipt, Star, WifiOff } from 'lucide-react'
 import type { ReservaConBolsa } from '../types'
 import { useSondeo, useStore, useUsuario } from '../store'
 import { explicarPedido } from '../lib/explicarPedido'
@@ -15,6 +15,7 @@ function Fila({ reserva }: { reserva: ReservaConBolsa }) {
   const activa = reserva.estado === 'activa'
   const faltaPagar = activa && Boolean(reserva.pagarHasta)
   const porRecoger = activa && !faltaPagar
+  const porCalificar = reserva.estado === 'entregada' && !reserva.calificacion
   const chip = !activa
     ? reserva.estado === 'entregada'
       ? 'bg-brand-soft text-brand-dark'
@@ -25,10 +26,11 @@ function Fila({ reserva }: { reserva: ReservaConBolsa }) {
 
   return (
     <li className="min-w-0">
-      <Enlace to={`/reserva/${reserva.id}`} className="tap flex min-w-0 items-center gap-3 rounded-3xl border border-border bg-card p-3 shadow-suave">
+      <Enlace to={`/reserva/${reserva.id}${porCalificar ? '?calificar=1' : ''}`} className="tap flex min-w-0 items-center gap-3 rounded-3xl border border-border bg-card p-3 shadow-suave">
         <Foto src={bolsa.imagen} alt="" className={`size-20 shrink-0 rounded-2xl object-cover ${activa ? '' : 'grayscale'}`} />
         <div className="min-w-0 flex-1 space-y-1">
-          <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${chip}`}>{corto}</span>
+          {/* En «Por recoger» el título de la sección ya lo dice. */}
+          {!porRecoger && <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${chip}`}>{corto}</span>}
           <p className="truncate text-base font-bold text-ink">{queLleva(reserva.cantidad, bolsa.titulo)}</p>
           <p className="truncate text-sm text-muted-foreground">
             {bolsa.vendedor.nombre} · Bs {reserva.total}
@@ -40,6 +42,10 @@ function Fila({ reserva }: { reserva: ReservaConBolsa }) {
               </>
             ) : activa ? (
               detalle
+            ) : porCalificar ? (
+              <span className="inline-flex items-center gap-1 text-ambar-ink">
+                <Star className="size-4 fill-ambar text-ambar" aria-hidden /> Califica tu pedido
+              </span>
             ) : (
               reserva.fecha
             )}
@@ -87,14 +93,13 @@ export default function Pedidos() {
         ) : errorRed && actualizadoEn === null ? (
           // Sin señal y sin nada guardado: no se puede afirmar que no reservó nada.
           <Vacio icono={<WifiOff className="size-8" aria-hidden />} titulo="No pudimos cargar tus pedidos">
-            <p className="mt-1 text-sm text-muted-foreground">Parece que no hay señal. Revisa tu conexión y vuelve a intentar.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Revisa tu conexión.</p>
             <Button full className="mt-5" onClick={() => void refrescar()}>
               Reintentar
             </Button>
           </Vacio>
         ) : (
           <Vacio icono={<Receipt className="size-8" aria-hidden />} titulo="Todavía no reservaste nada">
-            <p className="mt-1 text-sm text-muted-foreground">Cuando reserves algo, aquí vas a ver tu código para recoger y en qué va tu pedido.</p>
             <div className="mt-5">
               <LinkButton to="/" variant="brand">
                 Ver qué hay cerca

@@ -4,18 +4,18 @@ import { useStore } from '../../store'
 import { bs } from '../../lib/texto'
 import { useTitulo } from '../../lib/useTitulo'
 import Foto from '../../components/Foto'
-import { LinkButton, Vacio } from '../../components/ui'
+import { Enlace, LinkButton, Vacio } from '../../components/ui'
 
 /** Cuánto le debe Caserita al negocio, o cuánto debe él, y cómo se salda. */
 function Cuenta({ c }: { c: MiCuenta }) {
   if (c.ventasQr === 0 && c.ventasEfectivo === 0 && !c.ultimoPago) {
     return (
       <section className="space-y-2 rounded-3xl border border-border bg-card p-5 shadow-suave lg:max-w-md">
-        <p className="text-base font-bold text-ink">Tu cuenta con Caserita</p>
-        <p className="text-sm text-muted-foreground">
-          Cuando entregues tu primer pedido, aquí ves cuánto te debemos o cuánto nos debes. Lo que cobras en efectivo es tuyo: de eso, el {c.comisionPct}&nbsp;% es de
-          Caserita. Lo que se paga con QR lo recibimos nosotros y te pasamos tu parte.
-        </p>
+        <p className="text-base text-muted-foreground">Tu cuenta con Caserita</p>
+        <p className="text-4xl font-extrabold text-brand">Bs 0</p>
+        <Enlace to="/negocios/reglas" className="inline-block text-sm font-bold text-brand-dark underline underline-offset-4">
+          Cómo se calcula
+        </Enlace>
       </section>
     )
   }
@@ -75,7 +75,7 @@ export default function Ventas() {
           <p className="mt-4 rounded-2xl bg-primary-foreground/15 p-4 text-base">
             Para ti: <b className="text-xl">Bs {bs(total * (100 - COMISION_PCT))}</b>
             <span className="block text-sm">
-              El {COMISION_PCT}&nbsp;% (Bs {bs(total * COMISION_PCT)}) es de Caserita. Si alguien que iba a pagar en efectivo no viene, eso no suma.
+              {COMISION_PCT}&nbsp;% para Caserita: Bs {bs(total * COMISION_PCT)}
             </span>
           </p>
         )}
@@ -86,7 +86,6 @@ export default function Ventas() {
 
       {vendidas.length === 0 ? (
         <Vacio titulo="Hoy todavía no vendiste">
-          <p className="mt-1 text-sm text-muted-foreground">Cuando alguien reserve algo tuyo, aquí ves cuánto va sumando.</p>
           <div className="mt-5">
             <LinkButton to="/vendedor" variant="brand">
               Ver mis productos

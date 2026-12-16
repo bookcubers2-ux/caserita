@@ -184,7 +184,7 @@ export default function Nuevo() {
         <div role="status">
           <h1 className="text-3xl font-extrabold text-ink">¡Ya está a la venta!</h1>
           <p className="mt-2 text-lg text-muted-foreground">
-            {titulo.trim()}, a Bs {precio}. Cuando alguien lo reserve, aparece en Pedidos.
+            {titulo.trim()} · Bs {precio}
           </p>
         </div>
         <div className="w-full space-y-3">
@@ -239,7 +239,7 @@ export default function Nuevo() {
       <main className="flex-1 space-y-6 px-4 pb-8 pt-3">
         {paso === 1 && (
           <>
-            {titular('Muestra tu comida', 'Con tu propia foto, el cliente ve lo que se lleva.')}
+            {titular('Muestra tu comida')}
             <label className="tap relative block cursor-pointer overflow-hidden rounded-3xl border-2 border-dashed border-brand/50 bg-brand-soft focus-within:ring-4 focus-within:ring-brand/30">
               <input type="file" accept="image/*" className="sr-only" onChange={(e) => void elegirFoto(e.target.files?.[0])} />
               {imagen ? (
@@ -268,7 +268,7 @@ export default function Nuevo() {
                   </button>
                 ))}
               </div>
-              <p className="text-sm text-muted-foreground">Estas salen marcadas como «Foto de referencia».</p>
+              <p className="text-sm text-muted-foreground">Salen como «Foto de referencia».</p>
             </section>
           </>
         )}
@@ -328,10 +328,9 @@ export default function Nuevo() {
           <>
             {titular('¿A cuánto lo vendes?')}
             <div className="space-y-2">
-              <div>
-                <p className="text-base font-bold text-ink">Precio normal</p>
-                <p className="text-sm text-muted-foreground">Sale tachado, para que se note el descuento. Puedes dejarlo vacío.</p>
-              </div>
+              <p className="text-base font-bold text-ink">
+                Precio normal <span className="font-normal text-muted-foreground">(opcional)</span>
+              </p>
               <CasilleroPrecio etiqueta="Precio normal" valor={antes} onCambiar={cambiarNormal} ejemplo="40" />
             </div>
             <div className="space-y-3">
@@ -371,7 +370,7 @@ export default function Nuevo() {
             <section className="space-y-3 border-t border-border pt-6">
               <h2 className="text-2xl font-extrabold leading-tight text-ink">¿Hasta qué hora lo recogen?</h2>
               <ElegirHora horas={horas} onCambiar={setHoras} />
-              <p className="text-sm text-muted-foreground">A esa hora deja de venderse solo. Lo que sobre no pasa a mañana.</p>
+              <p className="text-sm text-muted-foreground">A esa hora sale de la venta solo.</p>
             </section>
           </>
         )}

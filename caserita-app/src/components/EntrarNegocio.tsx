@@ -4,6 +4,7 @@ import { WHATSAPP_CASERITA } from '../data/contacto'
 import { enlaceWhatsApp } from '../lib/celular'
 import { ErrorApi, modoDemo } from '../services/api'
 import { useStore } from '../store'
+import { useTitulo } from '../lib/useTitulo'
 import { Button, GhostButton } from './ui'
 
 const NUMEROS = 6
@@ -16,6 +17,7 @@ const CODIGO_DE_EJEMPLO = '100009'
  */
 export default function EntrarNegocio() {
   const { entrarVendedor } = useStore()
+  useTitulo('Entra a tu negocio · Caserita', 'Panel de Caserita para negocios de comida en Santa Cruz.')
   const [pin, setPin] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState('')
@@ -45,7 +47,7 @@ export default function EntrarNegocio() {
           <Store className="size-7" aria-hidden />
         </span>
         <h1 className="mt-3 text-xl font-extrabold text-ink">Entra a tu negocio</h1>
-        <p className="mt-1 text-base text-muted-foreground">Escribe el código de {NUMEROS} números que te dio Caserita.</p>
+        <p className="mt-1 text-base text-muted-foreground">Con el código que te dio Caserita</p>
       </div>
 
       <label className="flex items-center gap-3 rounded-2xl border border-border bg-surface px-4 focus-within:border-brand">

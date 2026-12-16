@@ -132,10 +132,12 @@ export default function Negocio() {
         )}
       </section>
 
-      <section className="space-y-3 lg:col-start-1 lg:pt-6">
-        <h2 className="text-lg font-extrabold text-ink">Lo que dicen los vecinos</h2>
-        <Opiniones vendedorId={negocio.id} />
-      </section>
+      {negocio.rating > 0 && (
+        <section className="space-y-3 lg:col-start-1 lg:pt-6">
+          <h2 className="text-lg font-extrabold text-ink">Lo que dicen los vecinos</h2>
+          <Opiniones vendedorId={negocio.id} />
+        </section>
+      )}
      </div>
     </div>
   )

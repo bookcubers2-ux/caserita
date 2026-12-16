@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Banknote, Check, Loader, PackageCheck, Phone, QrCode, Star, X } from 'lucide-react'
+import { Check, Loader, PackageCheck, Phone, Star, X } from 'lucide-react'
 import type { ReservaConBolsa } from '../../types'
 import { ErrorApi } from '../../services/api'
 import { useStore } from '../../store'
@@ -93,8 +93,7 @@ function Pedido({
           </div>
           <p className="truncate text-base font-bold text-ink">{queLleva(r.cantidad, r.bolsa?.titulo ?? '')}</p>
           <p className="text-sm text-muted-foreground">
-            {r.fecha} · Bs {r.total} · {r.metodoPago === 'qr' ? <QrCode className="inline size-3.5" aria-hidden /> : <Banknote className="inline size-3.5" aria-hidden />}{' '}
-            {r.metodoPago === 'qr' ? 'QR' : 'efectivo'}
+            {r.fecha} · Bs {r.total}
           </p>
           <p className="mt-1 text-base text-ink">
             <b>{r.cliente?.nombre || 'Cliente sin nombre'}</b>
@@ -338,7 +337,7 @@ export default function PedidosPanel() {
       {(hayAbiertos || codigo) && (
         <section className="space-y-3 lg:max-w-2xl lg:flex-1">
           <label className="block">
-            <span className="text-base font-bold text-ink">¿Qué código te dice el cliente?</span>
+            <span className="text-base font-bold text-ink">Código del cliente</span>
             <span className="mt-2 flex items-center gap-2 rounded-2xl border-2 border-brand bg-card px-4 focus-within:ring-2 focus-within:ring-brand/25">
               <input
                 value={codigo}
@@ -360,7 +359,7 @@ export default function PedidosPanel() {
           </label>
           {buscando && conEseCodigo.length === 0 && (
             <p role="alert" className="rounded-2xl bg-ambar-soft p-4 text-sm font-bold text-ambar-ink">
-              Ningún pedido tiene el código {codigo}. Pídele al cliente que te lo muestre otra vez.
+              Ningún pedido tiene el código {codigo}.
             </p>
           )}
           {conEseCodigo.map(tarjeta)}
@@ -373,7 +372,7 @@ export default function PedidosPanel() {
       {panelListo && pedidosVendedor.length === 0 && (
         <Vacio titulo="Todavía no hay pedidos">
           <p className="mt-1 text-sm text-muted-foreground">
-            Cuando un cliente reserve algo tuyo, aparece aquí con su código. Esta pantalla se actualiza sola y suena mientras la tengas abierta.
+            Deja esta pantalla abierta: suena cuando llega uno.
           </p>
           <div className="mt-5">
             <LinkButton to="/vendedor" variant="brand">

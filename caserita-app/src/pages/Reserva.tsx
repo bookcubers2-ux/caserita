@@ -47,7 +47,8 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
   const { qrAutomatico, cancelarReserva, mostrarToast } = useStore()
   const { lugar, distanciaA } = useLugar()
   const [pagando, setPagando] = useState(false)
-  const [calificando, setCalificando] = useState(false)
+  // Desde el aviso «¿Qué tal estuvo?» del inicio o de Mis pedidos, la hoja de estrellas se abre sola.
+  const [calificando, setCalificando] = useState(() => new URLSearchParams(window.location.search).has('calificar'))
   const [preguntando, setPreguntando] = useState<'cancelar' | null>(null)
 
   const bolsa = reserva.bolsa!
@@ -190,7 +191,7 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
      </div>
 
       {pagando && activa && <ModalPagoQr reserva={reserva} onCerrar={() => setPagando(false)} />}
-      {calificando && <Calificar reserva={reserva} onCerrar={() => setCalificando(false)} />}
+      {calificando && entregada && <Calificar reserva={reserva} onCerrar={() => setCalificando(false)} />}
     </div>
   )
 }

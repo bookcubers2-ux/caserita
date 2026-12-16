@@ -111,12 +111,6 @@ export default function MarcoPanel() {
         </Barra>
         <main className="pagina space-y-5 pb-10 pt-8">
           <EntrarNegocio />
-          <p className="text-center text-base text-muted-foreground">
-            ¿Todavía no vendes en Caserita?{' '}
-            <Enlace to="/negocios" className="font-bold text-brand-dark underline underline-offset-4">
-              Mira cómo funciona
-            </Enlace>
-          </p>
         </main>
       </>
     )

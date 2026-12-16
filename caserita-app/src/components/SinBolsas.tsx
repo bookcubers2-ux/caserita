@@ -27,7 +27,7 @@ export default function SinBolsas({ filtrando = false, onLimpiar }: { filtrando?
   if (errorRed) {
     return (
       <Vacio icono={<WifiOff className="size-8" aria-hidden />} titulo="No pudimos cargar la comida">
-        <p className="mt-1 text-sm text-muted-foreground">Parece que no hay señal. Revisa tu conexión y vuelve a intentar.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Revisa tu conexión.</p>
         <Button full className="mt-5" onClick={() => void refrescar()}>
           Reintentar
         </Button>
@@ -38,9 +38,9 @@ export default function SinBolsas({ filtrando = false, onLimpiar }: { filtrando?
   const aviso = `Hola, quiero que me avisen cuando haya comida en Caserita.${lugar ? ` Estoy por ${lugar.nombre.replace(/^Cerca de /, '')}.` : ''}`
 
   return (
-    <Vacio icono={<Simbolo className="h-9 w-auto text-brand" />} titulo="Todavía no hay comida publicada">
+    <Vacio icono={<Simbolo className="h-9 w-auto text-brand" />} titulo="Hoy todavía no hay comida">
       <p className="mt-1 text-sm text-muted-foreground">
-        Cada negocio publica lo que le sobró ese mismo día. Estamos empezando en Santa Cruz: date una vuelta más tarde o deja que te avisemos.
+        Vuelve más tarde o te avisamos cuando haya.
       </p>
       <div className="mt-5 space-y-3">
         {WHATSAPP_CASERITA && (

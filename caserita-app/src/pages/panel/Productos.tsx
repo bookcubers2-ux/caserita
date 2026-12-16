@@ -180,7 +180,7 @@ function EditarProducto({ p, conPedidos, onCerrar }: { p: Publicacion; conPedido
           </div>
           <div className="space-y-2">
             <p className="text-base font-bold text-ink">
-              Precio normal <span className="font-normal text-muted-foreground">(sale tachado; puedes dejarlo vacío)</span>
+              Precio normal <span className="font-normal text-muted-foreground">(opcional)</span>
             </p>
             <CasilleroPrecio etiqueta="Precio normal" valor={antes} onCambiar={setAntes} ejemplo="40" />
           </div>
@@ -340,7 +340,6 @@ export default function Productos() {
       <div className="lg:flex lg:items-end lg:justify-between lg:gap-8">
         <div>
           <h1 className="text-2xl font-extrabold leading-tight text-ink lg:text-3xl">{sesion?.vendedor.nombre}</h1>
-          <p className="mt-1 text-base text-muted-foreground">¿Qué te sobró hoy? Ponlo a la venta en un minuto.</p>
         </div>
         <div className="mt-4 lg:mt-0 lg:w-72">
           <LinkButton to="/vendedor/nuevo" variant="brand">
@@ -390,10 +389,7 @@ export default function Productos() {
 
       {panelListo && paraRepetir.length > 0 && (
         <section className="space-y-3">
-          <div>
-            <h2 className="text-lg font-extrabold text-ink">Volver a vender</h2>
-            <p className="text-sm text-muted-foreground">Ya están guardados: solo dices cuántos tienes hoy.</p>
-          </div>
+          <h2 className="text-lg font-extrabold text-ink">Volver a vender</h2>
           <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-4 shadow-suave lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0 2xl:grid-cols-3">
             {paraRepetir.map((p) => (
               <li key={p.id} className="flex items-center gap-3 py-3">
@@ -419,7 +415,7 @@ export default function Productos() {
       {WHATSAPP_CASERITA && sesion && (
         <div className="lg:max-w-md">
           <EnlaceExterno href={enlaceWhatsApp(WHATSAPP_CASERITA, `Hola, soy de ${sesion.vendedor.nombre} y quiero publicar un producto. ¿Me ayudan?`)}>
-            <MessageCircle className="size-5" aria-hidden /> Prefiero que lo publiquen ustedes
+            <MessageCircle className="size-5" aria-hidden /> Que lo publique Caserita
           </EnlaceExterno>
         </div>
       )}

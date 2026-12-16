@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, LocateFixed, MapPin, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, MapPin, Search, Star, X } from 'lucide-react'
 import type { BolsaConVendedor, Categoria, ReservaConBolsa } from '../types'
 import { REFRESCO_MS, useSondeo, useStore } from '../store'
 import { useLugar } from '../lugar'
@@ -88,6 +88,25 @@ function PedidoEnCurso({ reserva, otros }: { reserva: ReservaConBolsa; otros: nu
       </span>
       {!faltaPagar && <span className="rounded-lg bg-brand px-2 py-1 font-mono text-base font-extrabold tracking-widest text-primary-foreground">{reserva.codigo}</span>}
       <ChevronRight className="size-5 shrink-0" aria-hidden />
+    </Enlace>
+  )
+}
+
+/** Lo último que recogió y no calificó, a la vista en el inicio durante dos días: así se juntan opiniones de verdad. */
+function PorCalificar({ reserva }: { reserva: ReservaConBolsa }) {
+  const bolsa = reserva.bolsa!
+  return (
+    <Enlace to={`/reserva/${reserva.id}?calificar=1`} className="tap flex items-center gap-3 rounded-2xl border border-border bg-card p-3 text-ink shadow-suave">
+      <Foto src={bolsa.imagen} alt="" className="size-12 shrink-0 rounded-xl object-cover" />
+      <span className="min-w-0 flex-1">
+        <b className="block truncate text-sm">¿Qué tal estuvo?</b>
+        <span className="block truncate text-sm text-muted-foreground">Califica a {bolsa.vendedor.nombre}</span>
+      </span>
+      <span className="flex shrink-0 gap-0.5" aria-hidden>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Star key={n} className="size-4 fill-ambar text-ambar" />
+        ))}
+      </span>
     </Enlace>
   )
 }
@@ -189,6 +208,7 @@ export default function Home() {
 
   const categorias = CATEGORIAS.filter((c) => bolsas.some((b) => b.categoria === c))
   const activos = reservas.filter((r) => r.estado === 'activa' && r.bolsa)
+  const porCalificar = reservas.find((r) => r.estado === 'entregada' && !r.calificacion && r.bolsa && ahora - (r.creadaEn ?? 0) < 2 * 86_400_000)
   const limpiar = () => {
     setBusqueda('')
     setCategoria(null)
@@ -221,7 +241,6 @@ export default function Home() {
         <div className="hidden items-end justify-between gap-10 lg:flex">
           <div className="min-w-0">
             <h1 className="text-3xl font-extrabold tracking-tight text-ink xl:text-4xl">Comida del día cerca de ti</h1>
-            <p className="mt-1.5 text-base text-muted-foreground">Lo que hoy sobró en buen estado, con descuento. Reservas aquí y recoges en el negocio.</p>
           </div>
           <div className="w-[26rem] shrink-0 xl:w-[34rem] 2xl:w-[42rem] [&>label]:border [&>label]:border-border">
             <Buscador valor={busqueda} onChange={setBusqueda} />
@@ -229,6 +248,7 @@ export default function Home() {
         </div>
 
         {activos.length > 0 && <PedidoEnCurso reserva={activos[0]} otros={activos.length - 1} />}
+        {activos.length === 0 && porCalificar && <PorCalificar reserva={porCalificar} />}
 
         {cargando && bolsas.length === 0 && (
           <div className="rejilla">
@@ -265,22 +285,6 @@ export default function Home() {
               </nav>
             )}
 
-            {!lugar && (
-              <button
-                type="button"
-                onClick={abrirSelector}
-                className="tap flex w-full items-center gap-3 rounded-2xl border border-ubicacion/30 bg-card p-4 text-left shadow-suave lg:w-[26rem] lg:shrink-0 xl:w-[30rem]"
-              >
-                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-ubicacion/10 text-ubicacion">
-                  <LocateFixed className="size-5" aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <b className="block text-base text-ink">Dinos dónde estás</b>
-                  <span className="text-sm text-muted-foreground">Te mostramos primero lo que tienes cerca.</span>
-                </span>
-                <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-              </button>
-            )}
            </div>
 
             {destacados && destacados.ofertas.length >= 3 && (

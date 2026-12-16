@@ -13,7 +13,7 @@ type Punto = [que: string, texto: string]
 const PUNTOS: Punto[] = [
   [
     'Qué guardamos',
-    'Tu nombre, tu celular si lo dejas, y tus pedidos: qué reservaste, en qué negocio, tu código y cómo pagaste. Si entras con Google, Facebook o Apple, también tu nombre, tu correo y el número con el que ese servicio te reconoce; tu contraseña de esos servicios nunca la vemos.',
+    'Tu nombre, tu celular si lo dejas, y tus pedidos: qué reservaste, en qué negocio, tu código y cómo pagaste. Si entras con Google, también tu nombre, tu correo y el número con el que Google te reconoce; tu contraseña de Google nunca la vemos.',
   ],
   [
     'Si creas tu cuenta con correo',
