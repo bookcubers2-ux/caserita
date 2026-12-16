@@ -17,6 +17,8 @@ import { datosCliente, fijarClienteId, guardarDatosCliente, olvidarCliente } fro
 import { borrarCuenta, Cancelado, cuentaGuardada, guardarCuenta, pedirCredencial } from './lib/cuenta'
 import type { Cuenta, Entrada, Proveedor } from './lib/cuenta'
 
+export type DatosCorreo = { correo: string; clave: string; nombre?: string }
+
 const CLAVE_SESION = 'sesion-vendedor'
 
 /**
@@ -49,6 +51,8 @@ interface Store {
   cuenta: Cuenta | null
   /** Abre la ventana de Google, Facebook o Apple. false = la cerró sin entrar. Si falla, lanza el error. */
   entrar: (proveedor: Proveedor) => Promise<boolean>
+  /** Crea la cuenta o entra con correo y contraseña. Si falla, lanza el error con el aviso para mostrar. */
+  entrarConCorreo: (modo: 'crear' | 'entrar', datos: DatosCorreo) => Promise<void>
   salir: () => Promise<void>
   usuario: Usuario | null
   guardarUsuario: (d: { nombre: string; telefono: string }) => Promise<void>
@@ -247,6 +251,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSesion(s)
   }, [])
 
+  /** El servidor ya dijo de quién es este navegador: desde ahora se pide todo con esa cuenta. */
+  const abrirSesion = useCallback(
+    async (abierta: api.CuentaAbierta) => {
+      fijarClienteId(abierta.clienteId)
+      guardarDatosCliente({ nombre: abierta.nombre, telefono: abierta.telefono || datosCliente().telefono })
+      const nueva: Cuenta = { proveedor: abierta.proveedor, nombre: abierta.nombre, correo: abierta.correo }
+      guardarCuenta(nueva)
+      // Primero llegan sus datos y después cambia la pantalla: si no, el perfil se arma con el nombre vacío.
+      await cargarTodo()
+      setCuenta(nueva)
+    },
+    [cargarTodo],
+  )
+
   const entrar = useCallback(
     async (proveedor: Proveedor) => {
       let abierta: api.CuentaAbierta
@@ -258,15 +276,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (e instanceof Cancelado) return false
         throw e
       }
-      fijarClienteId(abierta.clienteId)
-      guardarDatosCliente({ nombre: abierta.nombre, telefono: abierta.telefono || datosCliente().telefono })
-      const nueva: Cuenta = { proveedor, nombre: abierta.nombre, correo: abierta.correo }
-      guardarCuenta(nueva)
-      setCuenta(nueva)
-      await cargarTodo()
+      await abrirSesion(abierta)
       return true
     },
-    [entrada, cargarTodo],
+    [entrada, abrirSesion],
+  )
+
+  const entrarConCorreo = useCallback(
+    async (modo: 'crear' | 'entrar', { correo, clave, nombre }: DatosCorreo) => {
+      await abrirSesion(modo === 'crear' ? await api.crearConCorreo(correo, clave, nombre ?? '') : await api.entrarConCorreo(correo, clave))
+    },
+    [abrirSesion],
   )
 
   const salir = useCallback(async () => {
@@ -317,12 +337,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(
     () => ({
-      cargando, errorRed, actualizadoEn, refrescar: cargarTodo, qrAutomatico, entrada, cuenta, entrar, salir, usuario, bolsas, reservas, reservaPorId,
+      cargando, errorRed, actualizadoEn, refrescar: cargarTodo, qrAutomatico, entrada, cuenta, entrar, entrarConCorreo, salir, usuario, bolsas, reservas, reservaPorId,
       sesion, entrarVendedor, salirVendedor, publicaciones, pedidosVendedor, panelListo, cargarPedidosVendedor, miCuenta,
       toast, mostrarToast, ...acciones,
     }),
     [
-      cargando, errorRed, actualizadoEn, cargarTodo, qrAutomatico, entrada, cuenta, entrar, salir, usuario, bolsas, reservas, reservaPorId,
+      cargando, errorRed, actualizadoEn, cargarTodo, qrAutomatico, entrada, cuenta, entrar, entrarConCorreo, salir, usuario, bolsas, reservas, reservaPorId,
       sesion, entrarVendedor, salirVendedor, publicaciones, pedidosVendedor, panelListo, cargarPedidosVendedor, miCuenta,
       toast, mostrarToast, acciones,
     ],

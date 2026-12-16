@@ -17,7 +17,7 @@ import type {
 } from '../types'
 import { enDemo } from '../lib/almacen'
 import { clienteId, datosCliente } from '../lib/cliente'
-import type { Entrada, Proveedor } from '../lib/cuenta'
+import type { Entrada, Forma, Proveedor } from '../lib/cuenta'
 import { ErrorApi } from './errores'
 
 /**
@@ -107,11 +107,11 @@ export const subirComprobante = async (id: string, imagen: string) =>
 
 /** ¿La app puede crear un QR por pedido, o se cobra con los QR fijos? */
 export const getPagos = async (): Promise<{ qrAutomatico: boolean; entrada?: Entrada }> =>
-  local ? { qrAutomatico: true, entrada: { google: 'ejemplo', facebook: 'ejemplo', apple: 'ejemplo' } } : pedir('/pagos')
+  local ? { qrAutomatico: true, entrada: { google: 'ejemplo', correo: 'si' } } : pedir('/pagos')
 
 export interface CuentaAbierta {
   clienteId: string
-  proveedor: Proveedor
+  proveedor: Forma
   nombre: string
   telefono: string
   correo: string
@@ -122,6 +122,28 @@ export const entrarCon = async (proveedor: Proveedor, credencial: string, nombre
   local
     ? { clienteId: clienteId(), proveedor, nombre: datosCliente().nombre || 'Vecino de ejemplo', telefono: datosCliente().telefono, correo: '' }
     : pedir('/entrar', json('POST', { proveedor, credencial, nombre }))
+
+// En la práctica ningún correo tiene cuenta todavía: se crea una de ejemplo y se entra con cualquier contraseña.
+const deEjemplo = (correo: string, nombre?: string): CuentaAbierta => ({
+  clienteId: clienteId(),
+  proveedor: 'correo',
+  nombre: nombre || datosCliente().nombre || 'Vecino de ejemplo',
+  telefono: datosCliente().telefono,
+  correo: correo.trim().toLowerCase(),
+})
+
+/** Si el correo ya tiene cuenta se pide su contraseña; si no, se crea una. */
+export const buscarCorreo = async (correo: string): Promise<{ existe: boolean }> =>
+  local ? { existe: false } : pedir('/correo/buscar', json('POST', { correo }))
+
+export const crearConCorreo = async (correo: string, clave: string, nombre: string): Promise<CuentaAbierta> =>
+  local ? deEjemplo(correo, nombre) : pedir('/correo/crear', json('POST', { correo, clave, nombre }))
+
+export const entrarConCorreo = async (correo: string, clave: string): Promise<CuentaAbierta> =>
+  local ? deEjemplo(correo) : pedir('/correo/entrar', json('POST', { correo, clave }))
+
+export const cambiarClave = async (actual: string, nueva: string): Promise<{ ok: true }> =>
+  local ? { ok: true } : pedir('/correo/clave', json('POST', { actual, nueva }))
 
 /** Crea el QR de este pedido, o devuelve el que sigue vigente. */
 export const crearCobro = async (id: string) =>
@@ -195,6 +217,17 @@ export const anotarDevolucion = (clave: string, id: string) =>
   pedir<{ ok: true }>(`/admin/devoluciones/${id}/hecha`, { ...json('POST'), ...conClave(clave) })
 
 export const getCaseras = (clave: string) => pedir<Casera[]>('/admin/caseras', conClave(clave))
+
+export interface ClaveProvisoria {
+  correo: string
+  clave: string
+  nombre: string
+  telefono: string
+}
+
+/** Para quien olvidó su contraseña: el servidor le pone una provisoria y la devuelve una sola vez. */
+export const claveProvisoria = (clave: string, correo: string) =>
+  pedir<ClaveProvisoria>('/admin/claves', { ...json('POST', { correo }), ...conClave(clave) })
 
 /** Agrega un negocio o, con `id`, corrige los datos de uno que ya está. */
 export const guardarCasera = (clave: string, datos: DatosCasera, id?: string) =>

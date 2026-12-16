@@ -28,6 +28,7 @@ import {
 } from '../src/data/precios.js'
 import { celularDe, enlaceWhatsApp } from '../src/lib/celular.js'
 import { alcanzaParaQr, ERROR_HORARIO, inicioDelDia, leerHorario, MINUTOS_PARA_PAGAR } from '../src/lib/horarios.js'
+import { cifrar, CLAVE_MINIMA, claveDe, confirmar, correoDe, provisoria } from './claves.js'
 import { configurados, esProveedor, verificar } from './entrar.js'
 import * as pagosya from './pagosya.js'
 import * as tg from './telegram.js'
@@ -310,9 +311,20 @@ async function entrar(p: Peticion): Promise<Respuesta> {
   const navegador = await clienteDe(p)
   const persona = await verificar(proveedor, String(d.credencial ?? ''), typeof d.nombre === 'string' ? d.nombre : '')
   if (!persona) throw new ErrorHttp(401, 'No pudimos confirmar tu cuenta. Inténtalo de nuevo')
+  return abrirCuenta(navegador, proveedor, persona)
+}
+
+/**
+ * Quien ya probó quién es recibe su cuenta, o se le crea. Si entra desde un navegador donde
+ * reservó sin cuenta, esos pedidos pasan a su cuenta. `claveNueva` = crear una cuenta de correo
+ * con esa contraseña (ya convertida en huella); si el correo ya tiene cuenta, no se toca.
+ */
+async function abrirCuenta(navegador: string, proveedor: string, persona: { sub: string; nombre: string; correo: string }, claveNueva?: string): Promise<Respuesta> {
   const ahora = Date.now()
   const deOtraCuenta = async () => Boolean(await uno('SELECT 1 AS x FROM cuentas WHERE cliente_id = $1 LIMIT 1', [navegador]))
   const cuenta = await uno<{ cliente_id: string; nombre: string }>('SELECT cliente_id, nombre FROM cuentas WHERE proveedor = $1 AND sub = $2', [proveedor, persona.sub])
+  const yaExiste = () => new ErrorHttp(409, 'Ya hay una cuenta con ese correo. Entra con tu contraseña')
+  if (cuenta && claveNueva) throw yaExiste()
   let clienteId = cuenta?.cliente_id
   if (clienteId && clienteId !== navegador && !(await deOtraCuenta())) {
     await q('UPDATE reservas SET cliente_id = $1 WHERE cliente_id = $2', [clienteId, navegador])
@@ -322,11 +334,13 @@ async function entrar(p: Peticion): Promise<Respuesta> {
     // Si en este navegador ya entró otra persona, la cuenta nueva empieza limpia.
     clienteId = (await deOtraCuenta()) ? randomUUID() : navegador
     await q(`INSERT INTO clientes (id, creado_en) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, [clienteId, ahora])
-    await q(
-      `INSERT INTO cuentas (proveedor, sub, cliente_id, nombre, correo, creada_en, vista_en) VALUES ($1,$2,$3,$4,$5,$6,$6)
-       ON CONFLICT (proveedor, sub) DO NOTHING`,
-      [proveedor, persona.sub, clienteId, persona.nombre, persona.correo, ahora],
+    const creada = await q(
+      `INSERT INTO cuentas (proveedor, sub, cliente_id, nombre, correo, clave, creada_en, vista_en) VALUES ($1,$2,$3,$4,$5,$6,$7,$7)
+       ON CONFLICT (proveedor, sub) DO NOTHING RETURNING cliente_id`,
+      [proveedor, persona.sub, clienteId, persona.nombre, persona.correo, claveNueva ?? '', ahora],
     )
+    // Dos personas creando el mismo correo a la vez: la segunda no entra a la cuenta de la primera.
+    if (claveNueva && creada.length === 0) throw yaExiste()
     // Dos toques a la vez: vale la que entró primero.
     clienteId = (await uno<{ cliente_id: string }>('SELECT cliente_id FROM cuentas WHERE proveedor = $1 AND sub = $2', [proveedor, persona.sub]))!.cliente_id
   }
@@ -674,15 +688,22 @@ async function calificar(p: Peticion, id: string): Promise<Respuesta> {
 const INTENTOS_MAXIMOS = 10
 const INTENTOS_MS = 15 * 60_000
 
-async function entrarVendedor(p: Peticion): Promise<Respuesta> {
-  const pin = String(cuerpoObj(p).pin ?? '').trim()
-  if (!/^\d{6}$/.test(pin)) throw new ErrorHttp(400, 'El código de tu negocio tiene 6 números')
-  // Se guarda una huella de la conexión, no su dirección: alcanza para contar los intentos.
-  const quien = firmar(`conexion:${p.cabecera('x-real-ip') ?? ''}`)
+// Se guarda una huella de la conexión, no su dirección: alcanza para contar los intentos.
+const conexion = (p: Peticion, para = 'conexion') => firmar(`${para}:${p.cabecera('x-real-ip') ?? ''}`)
+
+/** Anota un intento y frena a quien ya hizo demasiados en los últimos 15 minutos. */
+async function anotarIntento(quien: string, maximo = INTENTOS_MAXIMOS): Promise<void> {
   const ahora = Date.now()
   await q('WITH viejos AS (DELETE FROM intentos WHERE creado_en <= $3) INSERT INTO intentos (quien, creado_en) VALUES ($1, $2)', [quien, ahora, ahora - INTENTOS_MS])
   const intentos = await uno<{ n: number | string }>('SELECT COUNT(*) AS n FROM intentos WHERE quien = $1', [quien])
-  if (Number(intentos?.n) > INTENTOS_MAXIMOS) throw new ErrorHttp(429, 'Demasiados intentos. Espera 15 minutos y vuelve a probar')
+  if (Number(intentos?.n) > maximo) throw new ErrorHttp(429, 'Demasiados intentos. Espera 15 minutos y vuelve a probar')
+}
+
+async function entrarVendedor(p: Peticion): Promise<Respuesta> {
+  const pin = String(cuerpoObj(p).pin ?? '').trim()
+  if (!/^\d{6}$/.test(pin)) throw new ErrorHttp(400, 'El código de tu negocio tiene 6 números')
+  const quien = conexion(p)
+  await anotarIntento(quien)
   const v = await uno<{ id: string; nombre: string; tipo: string; direccion: string }>(
     'SELECT id, nombre, tipo, direccion FROM vendedores WHERE pin = $1 AND activo',
     [pin],
@@ -690,6 +711,77 @@ async function entrarVendedor(p: Peticion): Promise<Respuesta> {
   if (!v) throw new ErrorHttp(401, 'Ese código no corresponde a ningún negocio')
   await q('DELETE FROM intentos WHERE quien = $1', [quien])
   return ok({ vendedor: v, token: tokenVendedor(v.id, pin) })
+}
+
+// ------------------------------------------------------- cuentas con correo
+
+// Por conexión se cuenta todo, con margen: muchos celulares de una misma red salen por la misma dirección.
+const INTENTOS_CORREO = 30
+const MAL_CORREO = 'Revisa tu correo: parece que le falta algo'
+const porCuenta = (correo: string) => firmar(`clave:${correo}`)
+
+/** Dice si el correo ya tiene cuenta, para pedir la contraseña o para crearla. */
+async function buscarCorreo(p: Peticion): Promise<Respuesta> {
+  const correo = correoDe(cuerpoObj(p).correo)
+  if (!correo) throw new ErrorHttp(400, MAL_CORREO)
+  await anotarIntento(conexion(p, 'correo'), INTENTOS_CORREO)
+  return ok({ existe: Boolean(await uno('SELECT 1 AS x FROM cuentas WHERE proveedor = $1 AND sub = $2', ['correo', correo])) })
+}
+
+async function crearConCorreo(p: Peticion): Promise<Respuesta> {
+  const d = cuerpoObj(p)
+  const correo = correoDe(d.correo)
+  if (!correo) throw new ErrorHttp(400, MAL_CORREO)
+  const nombre = typeof d.nombre === 'string' ? d.nombre.trim().replace(/\s+/g, ' ').slice(0, 60) : ''
+  if (nombre.length < 2) throw new ErrorHttp(400, 'Escribe tu nombre')
+  const clave = claveDe(d.clave)
+  if (!clave) throw new ErrorHttp(400, `Tu contraseña necesita al menos ${CLAVE_MINIMA} letras o números`)
+  await anotarIntento(conexion(p, 'correo'), INTENTOS_CORREO)
+  return abrirCuenta(await clienteDe(p), 'correo', { sub: correo, nombre, correo }, await cifrar(clave))
+}
+
+async function entrarConCorreo(p: Peticion): Promise<Respuesta> {
+  const d = cuerpoObj(p)
+  const correo = correoDe(d.correo)
+  const clave = typeof d.clave === 'string' ? d.clave.slice(0, 200) : ''
+  if (!correo || !clave) throw new ErrorHttp(400, 'Escribe tu correo y tu contraseña')
+  await anotarIntento(conexion(p, 'correo'), INTENTOS_CORREO)
+  // Por cuenta, pocos: así nadie prueba contraseñas una tras otra, aunque cambie de red.
+  await anotarIntento(porCuenta(correo))
+  const fila = await uno<{ clave: string }>('SELECT clave FROM cuentas WHERE proveedor = $1 AND sub = $2', ['correo', correo])
+  if (!(await confirmar(clave, fila?.clave ?? ''))) throw new ErrorHttp(401, 'Ese correo o esa contraseña no coinciden')
+  await q('DELETE FROM intentos WHERE quien = $1', [porCuenta(correo)])
+  return abrirCuenta(await clienteDe(p), 'correo', { sub: correo, nombre: '', correo })
+}
+
+async function cambiarClave(p: Peticion): Promise<Respuesta> {
+  const d = cuerpoObj(p)
+  const cuenta = await uno<{ sub: string; clave: string }>('SELECT sub, clave FROM cuentas WHERE proveedor = $1 AND cliente_id = $2', ['correo', await clienteDe(p)])
+  if (!cuenta) throw new ErrorHttp(404, 'Entra con tu correo para cambiar tu contraseña')
+  const nueva = claveDe(d.nueva)
+  if (!nueva) throw new ErrorHttp(400, `Tu contraseña nueva necesita al menos ${CLAVE_MINIMA} letras o números`)
+  await anotarIntento(porCuenta(cuenta.sub))
+  const actual = typeof d.actual === 'string' ? d.actual.slice(0, 200) : ''
+  if (!(await confirmar(actual, cuenta.clave))) throw new ErrorHttp(401, 'Tu contraseña actual no coincide')
+  await q('UPDATE cuentas SET clave = $3 WHERE proveedor = $1 AND sub = $2', ['correo', cuenta.sub, await cifrar(nueva)])
+  await q('DELETE FROM intentos WHERE quien = $1', [porCuenta(cuenta.sub)])
+  return ok({ ok: true })
+}
+
+/**
+ * Para quien olvidó su contraseña y escribió por WhatsApp: el equipo le da una provisoria.
+ * Se devuelve el celular de la cuenta para mandarla solo si escribe desde ese número.
+ */
+async function claveProvisoria(p: Peticion): Promise<Respuesta> {
+  const correo = correoDe(cuerpoObj(p).correo)
+  if (!correo) throw new ErrorHttp(400, MAL_CORREO)
+  const c = await uno<{ cliente_id: string; nombre: string }>('SELECT cliente_id, nombre FROM cuentas WHERE proveedor = $1 AND sub = $2', ['correo', correo])
+  if (!c) throw new ErrorHttp(404, 'No hay ninguna cuenta con ese correo')
+  const clave = provisoria()
+  await q('UPDATE cuentas SET clave = $3 WHERE proveedor = $1 AND sub = $2', ['correo', correo, await cifrar(clave)])
+  await q('DELETE FROM intentos WHERE quien = $1', [porCuenta(correo)])
+  const cl = await uno<{ nombre: string; telefono: string }>('SELECT nombre, telefono FROM clientes WHERE id = $1', [c.cliente_id])
+  return ok({ correo, clave, nombre: cl?.nombre || c.nombre, telefono: cl?.telefono ?? '' })
 }
 
 async function vendedorDe(p: Peticion): Promise<string> {
@@ -1733,8 +1825,15 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
     if (b === 'pedidos' && c && d === 'no-tengo' && m === 'PATCH') return rechazarVendedor(p, c)
   }
 
-  if (a === 'pagos' && !b && m === 'GET') return ok({ qrAutomatico: pagosya.activo(), entrada: configurados() })
+  // El correo siempre está: no depende de ningún servicio de afuera.
+  if (a === 'pagos' && !b && m === 'GET') return ok({ qrAutomatico: pagosya.activo(), entrada: { ...configurados(), correo: 'si' } })
   if (a === 'entrar' && !b && m === 'POST') return entrar(p)
+  if (a === 'correo' && !c && m === 'POST') {
+    if (b === 'buscar') return buscarCorreo(p)
+    if (b === 'crear') return crearConCorreo(p)
+    if (b === 'entrar') return entrarConCorreo(p)
+    if (b === 'clave') return cambiarClave(p)
+  }
   if (a === 'pagosya' && b === 'webhook' && m === 'POST') return webhookPagosYa(p)
 
   if (a === 'telegram') {
@@ -1753,6 +1852,7 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
     if (b === 'cuentas' && !c && m === 'GET') return cuentasAdmin()
     if (b === 'cuentas' && c && d === 'saldar' && m === 'POST') return saldarCuenta(p, c)
     if (b === 'devoluciones' && c && d === 'hecha' && m === 'POST') return marcarDevuelta(c)
+    if (b === 'claves' && !c && m === 'POST') return claveProvisoria(p)
     if (b === 'caseras' && !c && m === 'GET') {
       return ok((await q<FilaCasera>('SELECT * FROM vendedores ORDER BY activo DESC, nombre')).map(armarCasera))
     }

@@ -10,13 +10,19 @@ import { borrar, guardar, leer } from './almacen'
 export const PROVEEDORES = ['google', 'facebook', 'apple'] as const
 export type Proveedor = (typeof PROVEEDORES)[number]
 
+/** Todas las formas de entrar: los tres servicios de afuera y el correo con contraseña, que es de Caserita. */
+export type Forma = Proveedor | 'correo'
+
 /** Las formas de entrar encendidas en el servidor, con su identificador público. */
-export type Entrada = Partial<Record<Proveedor, string>>
+export type Entrada = Partial<Record<Forma, string>>
 
 export const NOMBRE_PROVEEDOR: Record<Proveedor, string> = { google: 'Google', facebook: 'Facebook', apple: 'Apple' }
 
+/** Para «Entraste con …». */
+export const NOMBRE_FORMA: Record<Forma, string> = { ...NOMBRE_PROVEEDOR, correo: 'tu correo' }
+
 export interface Cuenta {
-  proveedor: Proveedor
+  proveedor: Forma
   nombre: string
   correo: string
 }

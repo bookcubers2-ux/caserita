@@ -145,7 +145,7 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
       datos       TEXT NOT NULL,
       creada_en   BIGINT NOT NULL
     )`)
-  // Quien entra con Google, Facebook o Apple: sus pedidos lo siguen a cualquier celular.
+  // Quien entra con Google, Facebook, Apple o su correo: sus pedidos lo siguen a cualquier celular.
   await run(`
     CREATE TABLE IF NOT EXISTS cuentas (
       proveedor  TEXT NOT NULL,
@@ -158,6 +158,8 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
       PRIMARY KEY (proveedor, sub)
     )`)
   await run(`CREATE INDEX IF NOT EXISTS idx_cuentas_cliente ON cuentas(cliente_id)`)
+  // Solo las cuentas de correo tienen contraseña, y nunca se guarda ella: se guarda su huella.
+  await run(`ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS clave TEXT NOT NULL DEFAULT ''`)
   // Códigos equivocados de los últimos minutos, para frenar a quien los prueba uno por uno.
   await run(`CREATE TABLE IF NOT EXISTS intentos (quien TEXT NOT NULL, creado_en BIGINT NOT NULL)`)
 

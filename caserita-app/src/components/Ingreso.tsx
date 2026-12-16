@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react'
+import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, UserRound } from 'lucide-react'
+import { WHATSAPP_CASERITA } from '../data/contacto'
+import * as api from '../services/api'
 import { modoDemo } from '../services/api'
+import { ErrorApi } from '../services/errores'
+import { enlaceWhatsApp } from '../lib/celular'
+import { datosCliente } from '../lib/cliente'
 import { NOMBRE_PROVEEDOR, preparar, PROVEEDORES } from '../lib/cuenta'
 import type { Proveedor } from '../lib/cuenta'
 import { useStore } from '../store'
 import Hoja from './Hoja'
-import { Enlace } from './ui'
+import { Button, Casillero, Enlace } from './ui'
 
 /** Los logotipos van como los pide cada marca: sus colores y sus formas, sin retocar. */
 const LOGO: Record<Proveedor, ReactNode> = {
@@ -37,13 +43,173 @@ const ESTILO: Record<Proveedor, string> = {
   apple: 'border border-[#1F1F1F] bg-white text-[#1F1F1F] hover:bg-[#F7F8F8]',
 }
 
+const AVISO = 'rounded-2xl bg-ambar-soft p-3 text-sm font-bold text-ambar-ink'
+const ENLACE = 'tap font-semibold text-brand-dark underline underline-offset-2'
+
+const mensajeDe = (e: unknown, si: string) => (e instanceof Error && e.message ? e.message : si)
+
+/** La contraseña, con un ojito para verla: en el celular es fácil equivocarse con una letra. */
+export function CasilleroClave(props: InputHTMLAttributes<HTMLInputElement> & { etiqueta: string }) {
+  const { etiqueta, ...rest } = props
+  const [ver, setVer] = useState(false)
+  return (
+    <label className="flex min-h-14 items-center gap-3 rounded-2xl border border-border bg-card pl-4 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25">
+      <LockKeyhole className="size-5 shrink-0 text-brand-dark" aria-hidden />
+      <span className="sr-only">{etiqueta}</span>
+      <input
+        type={ver ? 'text' : 'password'}
+        className="min-h-12 w-full min-w-0 bg-transparent text-base font-semibold text-ink placeholder:font-normal placeholder:text-muted-foreground focus:outline-none"
+        {...rest}
+      />
+      <button
+        type="button"
+        onClick={() => setVer((v) => !v)}
+        aria-label={ver ? 'Ocultar la contraseña' : 'Ver la contraseña'}
+        className="tap grid size-12 shrink-0 place-items-center rounded-2xl text-muted-foreground hover:text-ink"
+      >
+        {ver ? <EyeOff className="size-5" aria-hidden /> : <Eye className="size-5" aria-hidden />}
+      </button>
+    </label>
+  )
+}
+
+type Paso = 'correo' | 'entrar' | 'crear'
+
 /**
- * Los botones para entrar con Google, Facebook o Apple. Solo salen los que están encendidos
- * en el servidor. `sinCuenta` agrega el camino de siempre: reservar con nombre y celular.
+ * Entrar con correo y contraseña, en pasos cortos como las apps grandes: primero el correo, y
+ * según tenga cuenta o no, se pide la contraseña o se crea la cuenta con nombre y contraseña.
+ */
+function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: () => void }) {
+  const { entrarConCorreo } = useStore()
+  const [paso, setPaso] = useState<Paso>('correo')
+  const [correo, setCorreo] = useState('')
+  const [clave, setClave] = useState('')
+  const [nombre, setNombre] = useState(() => datosCliente().nombre)
+  const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
+
+  const ir = (p: Paso, aviso = '') => {
+    setPaso(p)
+    setClave('')
+    setError(aviso)
+  }
+
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault()
+    // Esta hoja puede abrirse encima de otro formulario: el Enter de aquí no tiene que llegar allá.
+    e.stopPropagation()
+    setError('')
+    if (paso === 'correo' && !/^\S+@\S+\.\S+$/.test(correo.trim())) return setError('Revisa tu correo: parece que le falta algo.')
+    if (paso === 'crear' && nombre.trim().length < 2) return setError('Escribe tu nombre: así el negocio sabe a quién entregar.')
+    if (paso === 'crear' && clave.length < 8) return setError('Tu contraseña necesita al menos 8 letras o números.')
+    if (paso === 'entrar' && !clave) return setError('Escribe tu contraseña.')
+    setEnviando(true)
+    try {
+      if (paso === 'correo') {
+        ir((await api.buscarCorreo(correo)).existe ? 'entrar' : 'crear')
+      } else {
+        await entrarConCorreo(paso, { correo, clave, nombre })
+        return onListo()
+      }
+    } catch (e) {
+      if (e instanceof ErrorApi && e.status === 409) ir('entrar', 'Ese correo ya tiene cuenta. Escribe tu contraseña.')
+      else setError(mensajeDe(e, 'No pudimos entrar. Revisa tu señal e inténtalo de nuevo.'))
+    }
+    setEnviando(false)
+  }
+
+  const olvido = enlaceWhatsApp(WHATSAPP_CASERITA, `Hola, olvidé mi contraseña de Caserita. Mi correo es ${correo.trim()}`)
+
+  return (
+    <form onSubmit={enviar} noValidate className="space-y-4">
+      <button type="button" onClick={paso === 'correo' ? onVolver : () => ir('correo')} className={`${ENLACE} flex items-center gap-1.5 text-sm no-underline`}>
+        <ArrowLeft className="size-4" aria-hidden /> {paso === 'correo' ? 'Otras formas de entrar' : 'Usar otro correo'}
+      </button>
+
+      <p className="text-base text-muted-foreground">
+        {paso === 'correo' && 'Escribe tu correo. Si ya tienes cuenta te pedimos tu contraseña; si no, la creamos en un momento.'}
+        {paso === 'entrar' && (
+          <>
+            Escribe tu contraseña de <span className="font-semibold text-ink">{correo.trim().toLowerCase()}</span>.
+          </>
+        )}
+        {paso === 'crear' && (
+          <>
+            Crea tu cuenta con <span className="font-semibold text-ink">{correo.trim().toLowerCase()}</span>. Elige una contraseña de al menos 8 letras o números.
+          </>
+        )}
+      </p>
+
+      {error && (
+        <p role="alert" className={AVISO}>
+          {error}
+        </p>
+      )}
+
+      {paso === 'correo' && (
+        <Casillero
+          icono={<Mail className="size-5" aria-hidden />}
+          etiqueta="Tu correo"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder="Tu correo"
+          value={correo}
+          onChange={(e) => setCorreo(e.target.value.slice(0, 120))}
+          autoFocus
+        />
+      )}
+      {paso === 'crear' && (
+        <Casillero
+          icono={<UserRound className="size-5" aria-hidden />}
+          etiqueta="Tu nombre"
+          autoComplete="name"
+          placeholder="Tu nombre"
+          value={nombre}
+          onChange={(e) => setNombre(e.target.value.slice(0, 60))}
+          autoFocus={!nombre}
+        />
+      )}
+      {paso !== 'correo' && (
+        <>
+          {/* Para que el celular guarde la contraseña junto al correo correcto. */}
+          <input type="email" name="email" autoComplete="username" value={correo.trim()} readOnly hidden />
+          <CasilleroClave
+            etiqueta={paso === 'crear' ? 'Elige una contraseña' : 'Tu contraseña'}
+            placeholder={paso === 'crear' ? 'Elige una contraseña' : 'Tu contraseña'}
+            autoComplete={paso === 'crear' ? 'new-password' : 'current-password'}
+            value={clave}
+            onChange={(e) => setClave(e.target.value.slice(0, 100))}
+            autoFocus={paso === 'entrar' || Boolean(nombre)}
+          />
+        </>
+      )}
+
+      <Button full type="submit" disabled={enviando}>
+        {enviando ? 'Un momento…' : paso === 'correo' ? 'Continuar' : paso === 'entrar' ? 'Entrar' : 'Crear cuenta'}
+      </Button>
+
+      {paso === 'entrar' && WHATSAPP_CASERITA && (
+        <p className="text-center text-sm">
+          <a href={olvido} target="_blank" rel="noopener noreferrer" className={ENLACE}>
+            ¿Olvidaste tu contraseña? Escríbenos por WhatsApp
+          </a>
+        </p>
+      )}
+    </form>
+  )
+}
+
+/**
+ * Los botones para entrar con Google, Facebook, Apple o el correo. Solo salen los que están
+ * encendidos en el servidor. `sinCuenta` agrega el camino de siempre: reservar con nombre y celular.
  */
 export function Ingreso({ texto, onListo, sinCuenta }: { texto: string; onListo: () => void; sinCuenta?: () => void }) {
   const { entrada, entrar } = useStore()
   const [abriendo, setAbriendo] = useState<Proveedor | null>(null)
+  const [conCorreo, setConCorreo] = useState(false)
   const [error, setError] = useState('')
   const formas = PROVEEDORES.filter((p) => entrada[p])
 
@@ -59,16 +225,38 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto: string; onListo:
     try {
       if (await entrar(p)) return onListo()
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : 'No pudimos iniciar tu sesión. Inténtalo de nuevo.')
+      setError(mensajeDe(e, 'No pudimos iniciar tu sesión. Inténtalo de nuevo.'))
     }
     setAbriendo(null)
+  }
+
+  const pie = (
+    <p className="text-center text-sm text-muted-foreground">
+      Al continuar aceptas las{' '}
+      <Enlace to="/reglas" className="font-semibold text-brand-dark underline underline-offset-2">
+        reglas de Caserita
+      </Enlace>
+      . Solo usamos tu nombre y tu correo para reconocerte.{' '}
+      <Enlace to="/privacidad" className="font-semibold text-brand-dark underline underline-offset-2">
+        Tus datos
+      </Enlace>
+    </p>
+  )
+
+  if (conCorreo) {
+    return (
+      <div className="space-y-5 pb-2">
+        <ConCorreo onListo={onListo} onVolver={() => setConCorreo(false)} />
+        {pie}
+      </div>
+    )
   }
 
   return (
     <div className="space-y-5 pb-2">
       <p className="text-base text-muted-foreground">{texto}</p>
       {error && (
-        <p role="alert" className="rounded-2xl bg-ambar-soft p-3 text-sm font-bold text-ambar-ink">
+        <p role="alert" className={AVISO}>
           {error}
         </p>
       )}
@@ -79,22 +267,33 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto: string; onListo:
             {abriendo === p ? `Abriendo ${NOMBRE_PROVEEDOR[p]}…` : `Continuar con ${NOMBRE_PROVEEDOR[p]}`}
           </button>
         ))}
+        {entrada.correo && (
+          <>
+            {formas.length > 0 && (
+              <div className="flex items-center gap-3 py-1 text-sm text-muted-foreground" aria-hidden>
+                <span className="h-px flex-1 bg-border" />o<span className="h-px flex-1 bg-border" />
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={abriendo !== null}
+              onClick={() => setConCorreo(true)}
+              className={`${BOTON} border border-[#C9CCD1] bg-white text-[#1F1F1F] hover:bg-[#F7F8F8]`}
+            >
+              <span className="absolute left-5 grid size-6 place-items-center text-brand-dark">
+                <Mail className="size-5" aria-hidden />
+              </span>
+              Continuar con tu correo
+            </button>
+          </>
+        )}
         {sinCuenta && (
           <button type="button" disabled={abriendo !== null} onClick={sinCuenta} className={`${BOTON} bg-surface text-ink hover:bg-border`}>
             Continuar sin cuenta
           </button>
         )}
       </div>
-      <p className="text-center text-sm text-muted-foreground">
-        Al continuar aceptas las{' '}
-        <Enlace to="/reglas" className="font-semibold text-brand-dark underline underline-offset-2">
-          reglas de Caserita
-        </Enlace>
-        . Solo usamos tu nombre y tu correo para reconocerte.{' '}
-        <Enlace to="/privacidad" className="font-semibold text-brand-dark underline underline-offset-2">
-          Tus datos
-        </Enlace>
-      </p>
+      {pie}
     </div>
   )
 }

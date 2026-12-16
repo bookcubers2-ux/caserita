@@ -1,14 +1,15 @@
 import { useState } from 'react'
-import { Check, TriangleAlert } from 'lucide-react'
+import { Check, KeyRound, Mail, MessageCircle, TriangleAlert } from 'lucide-react'
 import * as api from '../services/api'
 import type { CuentaCasera, Devolucion } from '../types'
+import { celularDe, enlaceWhatsApp } from '../lib/celular'
 import { bs, plural } from '../lib/texto'
 import { useEquipo } from '../lib/useEquipo'
 import { useTitulo } from '../lib/useTitulo'
 import Confirmar from '../components/Confirmar'
 import Copiar from '../components/Copiar'
 import PantallaEquipo from '../components/PantallaEquipo'
-import { Button, EnlaceExterno } from '../components/ui'
+import { Button, Casillero, EnlaceExterno } from '../components/ui'
 
 function PorDevolver({ d, onDevuelto }: { d: Devolucion; onDevuelto: () => Promise<unknown> }) {
   const [confirmando, setConfirmando] = useState(false)
@@ -133,6 +134,74 @@ function Tarjeta({ c, pct, onSaldar }: { c: CuentaCasera; pct: number; onSaldar:
   )
 }
 
+/**
+ * Alguien escribió por WhatsApp que olvidó su contraseña: se le pone una provisoria y se le
+ * manda al celular de su cuenta. Si escribe desde otro número, no se le manda: podría no ser él.
+ */
+function OlvidoClave({ hacer }: { hacer: (cambio: (clave: string) => Promise<unknown>, listo: string) => Promise<boolean> }) {
+  const [correo, setCorreo] = useState('')
+  const [lista, setLista] = useState<api.ClaveProvisoria | null>(null)
+  const [enviando, setEnviando] = useState(false)
+  const celular = lista ? celularDe(lista.telefono) : null
+
+  const crear = async () => {
+    setEnviando(true)
+    setLista(null)
+    await hacer(async (clave) => setLista(await api.claveProvisoria(clave, correo)), 'Contraseña provisoria lista')
+    setEnviando(false)
+  }
+
+  return (
+    <section className="space-y-3">
+      <h2 className="text-base font-bold text-ink">Alguien olvidó su contraseña</h2>
+      <div className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-suave lg:max-w-xl">
+        <Casillero
+          icono={<Mail className="size-5" aria-hidden />}
+          etiqueta="Correo de la cuenta"
+          type="email"
+          autoCapitalize="none"
+          placeholder="Correo de la cuenta"
+          value={correo}
+          onChange={(e) => setCorreo(e.target.value.slice(0, 120))}
+        />
+        <Button full disabled={enviando || !correo.includes('@')} onClick={() => void crear()}>
+          <KeyRound className="size-5" aria-hidden /> {enviando ? 'Un momento…' : 'Darle una contraseña provisoria'}
+        </Button>
+        {lista && (
+          <div className="space-y-3 rounded-2xl bg-surface p-4">
+            <p className="text-sm text-ink">
+              <span className="font-bold">{lista.nombre || 'Sin nombre'}</span> · {lista.correo}
+            </p>
+            <p className="text-sm text-ink">
+              Contraseña provisoria: <span className="font-mono text-lg font-bold tracking-wider">{lista.clave}</span>
+            </p>
+            <Copiar texto={lista.clave} que="la contraseña" />
+            {celular ? (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Mándala solo si te escribió desde el <span className="font-bold text-ink">{celular}</span>, el celular de su cuenta.
+                </p>
+                <EnlaceExterno
+                  href={enlaceWhatsApp(
+                    celular,
+                    `Hola${lista.nombre ? `, ${lista.nombre}` : ''}. Tu contraseña provisoria de Caserita es ${lista.clave}. Entra con tu correo y esta contraseña, y luego cámbiala en Perfil > Cambiar mi contraseña.`,
+                  )}
+                >
+                  <MessageCircle className="size-5" aria-hidden /> Mandársela por WhatsApp
+                </EnlaceExterno>
+              </>
+            ) : (
+              <p className="text-sm font-semibold text-ambar-ink">
+                Esta cuenta no tiene celular guardado. Antes de mandarla, confirma de otra forma que es la persona (por ejemplo, que te diga su último pedido).
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
 export default function Cuentas() {
   useTitulo('Cuentas · Caserita', 'Cuánto falta pagarle a cada negocio y qué hay que devolver.')
   const equipo = useEquipo(api.getCuentas)
@@ -199,6 +268,8 @@ export default function Cuentas() {
               </ul>
             </section>
           )}
+
+          <OlvidoClave hacer={hacer} />
         </>
       )}
     </PantallaEquipo>

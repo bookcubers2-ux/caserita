@@ -13,7 +13,11 @@ type Punto = [que: string, texto: string]
 const PUNTOS: Punto[] = [
   [
     'Qué guardamos',
-    'Tu nombre, tu celular si lo dejas, y tus pedidos: qué reservaste, en qué negocio, tu código y cómo pagaste. Si entras con Google, Facebook o Apple, también tu nombre, tu correo y el número con el que ese servicio te reconoce. Nunca vemos ni guardamos tu contraseña.',
+    'Tu nombre, tu celular si lo dejas, y tus pedidos: qué reservaste, en qué negocio, tu código y cómo pagaste. Si entras con Google, Facebook o Apple, también tu nombre, tu correo y el número con el que ese servicio te reconoce; tu contraseña de esos servicios nunca la vemos.',
+  ],
+  [
+    'Si creas tu cuenta con correo',
+    'Guardamos tu correo y tu contraseña cifrada: con ella se puede comprobar que la escribiste bien, pero nadie puede leerla, ni el equipo de Caserita. Si la olvidas, te damos una provisoria por WhatsApp, solo al celular de tu cuenta.',
   ],
   ['Para qué', 'Para que el negocio sepa a quién entregarle, para avisarte si algo pasa con tu pedido, para devolverte el dinero si hace falta y para que veas tus pedidos en cualquier celular cuando entras con tu cuenta.'],
   ['Quién lo ve', 'El negocio que te entrega ve tu nombre, tu celular y tu pedido. El equipo de Caserita ve lo mismo para ayudarte; los avisos de pedidos le llegan al equipo por Telegram.'],

@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { ChevronRight, CircleHelp, Download, Heart, ListChecks, LogOut, MapPin, Phone, ScrollText, Share2, Store, UserRound } from 'lucide-react'
+import { ChevronRight, CircleHelp, Download, Heart, KeyRound, ListChecks, LogOut, MapPin, Phone, ScrollText, Share2, Store, UserRound } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { cambiarDemo, enDemo } from '../lib/almacen'
 import { enlaceWhatsApp } from '../lib/celular'
 import { compartir } from '../lib/compartir'
-import { NOMBRE_PROVEEDOR } from '../lib/cuenta'
+import { NOMBRE_FORMA } from '../lib/cuenta'
 import { alternarFavorito, useFavoritos } from '../lib/favoritos'
 import { esIphone, instalar, usePuedeInstalar, yaInstalada } from '../lib/instalar'
 import { useTitulo } from '../lib/useTitulo'
@@ -12,6 +12,7 @@ import { useLugar } from '../lugar'
 import { useStore, useUsuario } from '../store'
 import Hoja from '../components/Hoja'
 import HojaIngreso from '../components/Ingreso'
+import HojaClave from '../components/HojaClave'
 import Logotipo from '../components/Logotipo'
 import { Button, Casillero, Enlace } from '../components/ui'
 
@@ -53,6 +54,7 @@ function Datos() {
   const sucio = nombre.trim() !== usuario.nombre || telefono.trim() !== usuario.telefono
 
   return (
+    <>
           <form onSubmit={guardar} className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-suave">
             <div className="flex items-center gap-4">
               <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand text-xl font-extrabold text-primary-foreground">
@@ -62,7 +64,7 @@ function Datos() {
                 <p className="truncate text-lg font-bold text-ink">{nombre || 'Vecino de Caserita'}</p>
                 <p className="text-sm text-muted-foreground">
                   {cuenta
-                    ? `Entraste con ${NOMBRE_PROVEEDOR[cuenta.proveedor]}${cuenta.correo ? ` · ${cuenta.correo}` : ''}`
+                    ? `Entraste con ${NOMBRE_FORMA[cuenta.proveedor]}${cuenta.correo ? ` · ${cuenta.correo}` : ''}`
                     : hayFormas
                       ? 'Sin cuenta: tus pedidos viven solo en este celular.'
                       : 'Sin cuenta ni contraseña: tus pedidos viven en este celular.'}
@@ -74,7 +76,6 @@ function Datos() {
                 Iniciar sesión
               </Button>
             )}
-            {ingresando && <HojaIngreso onCerrar={() => setIngresando(false)} />}
             <Casillero
               icono={<UserRound className="size-5" aria-hidden />}
               etiqueta="Tu nombre"
@@ -99,6 +100,9 @@ function Datos() {
               </Button>
             )}
           </form>
+          {/* Fuera del formulario: la hoja tiene el suyo, y un formulario no va dentro de otro. */}
+          {ingresando && <HojaIngreso onCerrar={() => setIngresando(false)} />}
+    </>
   )
 }
 
@@ -109,6 +113,7 @@ export default function Perfil() {
   const favoritos = useFavoritos()
   const puedeInstalar = usePuedeInstalar()
   const [comoInstalar, setComoInstalar] = useState(false)
+  const [cambiandoClave, setCambiandoClave] = useState(false)
 
   useTitulo('Mi perfil · Caserita', 'Tus datos para recoger, tus negocios favoritos y lo que llevas rescatado.')
 
@@ -200,6 +205,11 @@ export default function Perfil() {
                 <Opcion icono={<Download className="size-5" aria-hidden />}>Poner Caserita en mi celular</Opcion>
               </button>
             )}
+            {cuenta?.proveedor === 'correo' && (
+              <button type="button" onClick={() => setCambiandoClave(true)} className={OPCION}>
+                <Opcion icono={<KeyRound className="size-5" aria-hidden />}>Cambiar mi contraseña</Opcion>
+              </button>
+            )}
             {cuenta && (
               <button type="button" onClick={() => void salir().then(() => mostrarToast('Cerraste sesión'))} className={OPCION}>
                 <Opcion icono={<LogOut className="size-5" aria-hidden />}>
@@ -245,6 +255,7 @@ export default function Perfil() {
         </div>
       </div>
 
+      {cambiandoClave && <HojaClave onCerrar={() => setCambiandoClave(false)} />}
       {comoInstalar && (
         <Hoja titulo="Caserita en tu iPhone" onCerrar={() => setComoInstalar(false)}>
           <ol className="list-decimal space-y-3 pl-5 text-base text-ink">

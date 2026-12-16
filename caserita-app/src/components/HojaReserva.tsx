@@ -5,7 +5,7 @@ import type { BolsaConVendedor, MetodoPago } from '../types'
 import { MAX_POR_PEDIDO } from '../data/precios'
 import { celularDe } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
-import { NOMBRE_PROVEEDOR } from '../lib/cuenta'
+import { NOMBRE_FORMA } from '../lib/cuenta'
 import { vibrar } from '../lib/compartir'
 import { alcanzaParaQr, MINUTOS_PARA_PAGAR } from '../lib/horarios'
 import { textoRecojo } from '../lib/producto'
@@ -220,7 +220,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
             </Enlace>
           </p>
           {cuenta ? (
-            <p className="text-sm font-semibold text-brand-dark">Entraste con {NOMBRE_PROVEEDOR[cuenta.proveedor]}: este pedido queda en tu cuenta.</p>
+            <p className="text-sm font-semibold text-brand-dark">Entraste con {NOMBRE_FORMA[cuenta.proveedor]}: este pedido queda en tu cuenta.</p>
           ) : (
             hayFormas && (
               <button type="button" onClick={() => setIngresando(true)} className="tap text-sm font-semibold text-brand-dark underline underline-offset-2">

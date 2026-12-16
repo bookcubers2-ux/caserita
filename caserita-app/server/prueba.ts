@@ -845,7 +845,7 @@ espera((await reservar({ metodoPago: 'efectivo' })).status === 201, 'si cancela 
 console.log('21. entrar con Google, Facebook o Apple')
 type Entrada = { clienteId: string; nombre: string; proveedor: string }
 const formas = async () => ((await api("GET", "/pagos")).cuerpo as { entrada: Record<string, string> }).entrada
-espera(Object.keys(await formas()).length === 0, 'sin identificadores en el servidor no se ofrece ninguna')
+espera(Object.keys(await formas()).join() === 'correo', 'sin identificadores en el servidor no se ofrece ninguna, solo el correo')
 const navegador1 = { 'x-cliente-id': 'navegador-uno-1' }
 const navegador2 = { 'x-cliente-id': 'navegador-dos-2' }
 const entrarCon = (proveedor: string, credencial: string, quien = navegador1, nombre?: string) => api('POST', '/entrar', { proveedor, credencial, nombre }, quien)
@@ -923,6 +923,56 @@ globalThis.fetch = fetchDeAntes
 delete process.env.GOOGLE_CLIENT_ID
 delete process.env.FACEBOOK_APP_ID
 delete process.env.APPLE_CLIENT_ID
+
+console.log('22. entrar con correo y contraseña')
+type Abierta = Entrada & { correo: string }
+const red = { 'x-real-ip': '10.0.0.22' }
+const conCorreo = (paso: string, datos: Record<string, unknown>, navegador: string, ip = red) =>
+  api('POST', `/correo/${paso}`, datos, { 'x-cliente-id': navegador, ...ip })
+const existe = async (correo: string) => ((await conCorreo('buscar', { correo }, 'nav-correo-2')).cuerpo as { existe: boolean }).existe
+espera((await existe('lucia@correo.prueba')) === false, 'un correo nuevo no tiene cuenta')
+espera((await conCorreo('buscar', { correo: 'lucia@' }, 'nav-correo-1')).status === 400, 'un correo mal escrito ni se busca')
+espera((await conCorreo('crear', { correo: 'lucia@correo.prueba', clave: 'corta', nombre: 'Lucía' }, 'nav-correo-1')).status === 400, 'una contraseña de menos de 8 no sirve')
+espera((await conCorreo('crear', { correo: 'lucia@correo.prueba', clave: 'mandarina2026', nombre: ' ' }, 'nav-correo-1')).status === 400, 'sin nombre no se crea')
+const pedidoLucia = await api('POST', '/reservas', { bolsaId: deRosa, metodoPago: 'efectivo', nombre: 'Lucía' }, { 'x-cliente-id': 'nav-correo-1' })
+const lucia = await conCorreo('crear', { correo: ' Lucia@Correo.Prueba ', clave: 'mandarina2026', nombre: 'Lucía Paz' }, 'nav-correo-1')
+const cuentaLucia = lucia.cuerpo as Abierta
+espera(
+  lucia.status === 200 && cuentaLucia.clienteId === 'nav-correo-1' && cuentaLucia.proveedor === 'correo' && cuentaLucia.correo === 'lucia@correo.prueba',
+  'crea la cuenta: se queda con lo de este celular, y el correo sin espacios ni mayúsculas',
+)
+const { uno: unaFila } = await import('./db.js')
+const guardada = (await unaFila<{ clave: string }>('SELECT clave FROM cuentas WHERE sub = $1', ['lucia@correo.prueba']))?.clave ?? ''
+espera(guardada.startsWith('scrypt$') && !guardada.includes('mandarina'), 'la contraseña no se guarda: se guarda su huella')
+espera(await existe('lucia@correo.prueba'), 'ahora el correo sí tiene cuenta')
+espera((await conCorreo('crear', { correo: 'LUCIA@correo.prueba', clave: 'otraclave99', nombre: 'Otra' }, 'nav-correo-2')).status === 409, 'nadie más puede crear una cuenta con ese correo')
+espera((await conCorreo('entrar', { correo: 'lucia@correo.prueba', clave: 'mandarina2025' }, 'nav-correo-2')).status === 401, 'con la contraseña equivocada no entra')
+espera((await conCorreo('entrar', { correo: 'nadie@correo.prueba', clave: 'mandarina2026' }, 'nav-correo-2')).status === 401, 'ni con un correo sin cuenta')
+const luciaOtro = await conCorreo('entrar', { correo: 'Lucia@correo.prueba', clave: 'mandarina2026' }, 'nav-correo-2')
+espera(luciaOtro.status === 200 && (luciaOtro.cuerpo as Abierta).clienteId === 'nav-correo-1', 'en otro celular entra a la misma cuenta')
+espera(
+  ((await api('GET', '/reservas', undefined, { 'x-cliente-id': 'nav-correo-1' })).cuerpo as { id: string }[]).some((r) => r.id === (pedidoLucia.cuerpo as { id: string }).id),
+  'y ve el pedido que hizo antes de crearla',
+)
+espera((await conCorreo('clave', { actual: 'mal', nueva: 'naranja2027' }, 'nav-correo-1')).status === 401, 'para cambiarla hay que saber la de ahora')
+espera((await conCorreo('clave', { actual: 'mandarina2026', nueva: 'naranja2027' }, 'nav-sin-cuenta')).status === 404, 'sin cuenta de correo no hay contraseña que cambiar')
+espera((await conCorreo('clave', { actual: 'mandarina2026', nueva: 'corta' }, 'nav-correo-1')).status === 400, 'la nueva también necesita 8 o más')
+espera((await conCorreo('clave', { actual: 'mandarina2026', nueva: 'naranja2027' }, 'nav-correo-1')).status === 200, 'la cambia')
+espera((await conCorreo('entrar', { correo: 'lucia@correo.prueba', clave: 'mandarina2026' }, 'nav-correo-3')).status === 401, 'la vieja ya no sirve')
+espera((await conCorreo('entrar', { correo: 'lucia@correo.prueba', clave: 'naranja2027' }, 'nav-correo-3')).status === 200, 'la nueva sí')
+espera((await api('POST', '/admin/claves', { correo: 'lucia@correo.prueba' })).status === 401, 'la provisoria solo la da el equipo')
+espera((await api('POST', '/admin/claves', { correo: 'nadie@correo.prueba' }, admin)).status === 404, 'de un correo sin cuenta no hay provisoria')
+const provisoria = (await api('POST', '/admin/claves', { correo: 'lucia@correo.prueba' }, admin)).cuerpo as { clave: string; nombre: string }
+espera(/^[a-z2-9]{10}$/.test(provisoria.clave) && provisoria.nombre === 'Lucía', 'el equipo recibe una provisoria de 10 y el nombre de la cuenta')
+espera((await conCorreo('entrar', { correo: 'lucia@correo.prueba', clave: 'naranja2027' }, 'nav-correo-3')).status === 401, 'desde ahí la que tenía ya no sirve')
+espera((await conCorreo('entrar', { correo: 'lucia@correo.prueba', clave: provisoria.clave }, 'nav-correo-3')).status === 200, 'y con la provisoria entra')
+const otraRed = { 'x-real-ip': '10.0.0.99' }
+for (let i = 0; i < 10; i++) await conCorreo('entrar', { correo: 'lucia@correo.prueba', clave: `adivina${i}xx` }, 'nav-ladron', otraRed)
+espera(
+  (await conCorreo('entrar', { correo: 'lucia@correo.prueba', clave: provisoria.clave }, 'nav-ladron', otraRed)).status === 429,
+  'tras 10 contraseñas equivocadas la cuenta se frena 15 minutos, aunque la siguiente sea la correcta',
+)
+espera((await conCorreo('entrar', { correo: 'lucia@correo.prueba', clave: provisoria.clave }, 'nav-correo-3')).status === 429, 'también desde otra red')
 
 process.env.DATABASE_URL = 'postgres://no-se-usa'
 espera((await api('POST', '/reiniciar', undefined, admin)).status === 403, 'en la base real no se puede reiniciar, ni con la clave')
