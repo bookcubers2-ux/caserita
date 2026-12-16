@@ -5,9 +5,8 @@ import type { BolsaConVendedor, MetodoPago } from '../types'
 import { MAX_POR_PEDIDO } from '../data/precios'
 import { celularDe } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
-import { NOMBRE_FORMA } from '../lib/cuenta'
 import { vibrar } from '../lib/compartir'
-import { alcanzaParaQr, MINUTOS_PARA_PAGAR } from '../lib/horarios'
+import { alcanzaParaQr } from '../lib/horarios'
 import { textoRecojo } from '../lib/producto'
 import { ErrorApi } from '../services/api'
 import { hayQrPara } from '../services/pago'
@@ -15,9 +14,9 @@ import { useStore } from '../store'
 import Foto from './Foto'
 import Hoja from './Hoja'
 import { Ingreso } from './Ingreso'
-import { Button, Casillero, Enlace } from './ui'
+import { Button, Casillero } from './ui'
 
-const OPCION = 'tap flex min-h-[4.5rem] flex-col items-start justify-center gap-0.5 rounded-2xl border-2 px-4 py-3 text-left transition-colors'
+const OPCION = 'tap flex min-h-14 items-center rounded-2xl border-2 px-4 py-3 text-left transition-colors'
 
 /** Quien eligió seguir sin cuenta no vuelve a ver la pregunta hasta que abra la app otra vez. */
 let sigueSinCuenta = false
@@ -71,9 +70,8 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
 
   if (ingresando) {
     return (
-      <Hoja titulo="Inicia sesión" onCerrar={onCerrar}>
+      <Hoja titulo="Inicia sesión para reservar" onCerrar={onCerrar}>
         <Ingreso
-          texto="Elige cómo quieres ingresar para reservar."
           onListo={() => {
             // La cuenta trae el nombre, y el celular si ya lo había dejado antes.
             const d = datosCliente()
@@ -108,11 +106,8 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
           <Button full onClick={confirmar} disabled={enviando || maximo < 1}>
             {enviando ? 'Reservando…' : metodo === 'qr' ? 'Reservar y pagar con QR' : 'Confirmar reserva'}
           </Button>
-          <p className="text-center text-sm text-muted-foreground">
-            {metodo === 'qr'
-              ? `Tienes ${MINUTOS_PARA_PAGAR} minutos para pagar. Si pagas y no vas a recoger, no se devuelve.`
-              : `No pagas nada ahora: pagas Bs ${total} en efectivo al recoger.`}
-          </p>
+          {/* Lo único que se dice antes de pagar: es la regla que más sorprende. */}
+          {metodo === 'qr' && <p className="text-center text-sm text-muted-foreground">Si pagas y no recoges, no se devuelve.</p>}
         </div>
       }
     >
@@ -128,8 +123,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
 
         <section className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 pl-4">
           <div>
-            <p className="text-base font-bold text-ink">¿Cuántos quieres?</p>
-            <p className="text-sm text-muted-foreground">Bs {bolsa.precioNuevo} cada uno</p>
+            <p className="text-base font-bold text-ink">Cantidad</p>
             {cantidad >= maximo && maximo > 1 && (
               <p className="text-xs font-semibold text-ambar-ink">{maximo < MAX_POR_PEDIDO ? `Solo quedan ${maximo}` : `Máximo ${maximo} por pedido`}</p>
             )}
@@ -161,7 +155,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
 
         {hayQr && (
           <section className="space-y-2">
-            <h3 className="text-base font-bold text-ink">¿Cómo pagas?</h3>
+            <h3 className="text-base font-bold text-ink">Pago</h3>
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
@@ -172,7 +166,6 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
                 <span className="flex items-center gap-2 text-base font-bold text-ink">
                   <QrCode className="size-5 text-brand-dark" aria-hidden /> QR
                 </span>
-                <span className="text-sm text-muted-foreground">Ahora, desde tu banco</span>
               </button>
               <button
                 type="button"
@@ -183,15 +176,14 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
                 <span className="flex items-center gap-2 text-base font-bold text-ink">
                   <Banknote className="size-5 text-brand-dark" aria-hidden /> Efectivo
                 </span>
-                <span className="text-sm text-muted-foreground">Al recoger</span>
               </button>
             </div>
           </section>
         )}
-        {!hayQr && !alcanza && <p className="text-sm text-muted-foreground">Falta poco para que termine el recojo: se paga en efectivo al llegar.</p>}
+        {!hayQr && !alcanza && <p className="text-sm text-muted-foreground">Se paga en efectivo al recoger.</p>}
 
         <section className="space-y-2">
-          <h3 className="text-base font-bold text-ink">¿A nombre de quién?</h3>
+          <h3 className="text-base font-bold text-ink">Tus datos</h3>
           <Casillero
             id="reserva-nombre"
             icono={<UserRound className="size-5" aria-hidden />}
@@ -213,21 +205,6 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
             autoComplete="tel"
             enterKeyHint="done"
           />
-          <p className="text-sm text-muted-foreground">
-            Lo ven el negocio que te entrega y el equipo de Caserita.{' '}
-            <Enlace to="/reglas" className="font-semibold text-brand-dark underline underline-offset-2">
-              Ver las reglas
-            </Enlace>
-          </p>
-          {cuenta ? (
-            <p className="text-sm font-semibold text-brand-dark">Entraste con {NOMBRE_FORMA[cuenta.proveedor]}: este pedido queda en tu cuenta.</p>
-          ) : (
-            hayFormas && (
-              <button type="button" onClick={() => setIngresando(true)} className="tap text-sm font-semibold text-brand-dark underline underline-offset-2">
-                Iniciar sesión para ver mis pedidos en cualquier celular
-              </button>
-            )
-          )}
         </section>
       </div>
     </Hoja>

@@ -1,43 +1,21 @@
 import { useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
-import { Check, Download, Loader, MessageCircle, Navigation, QrCode, Send, Share2, Star, X } from 'lucide-react'
+import { Check, Loader, MessageCircle, Navigation, QrCode, Send, Star, X } from 'lucide-react'
 import type { ReservaConBolsa } from '../types'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { useSondeo, useStore } from '../store'
 import { useLugar } from '../lugar'
 import { celularDe, enlaceWhatsApp } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
-import { compartir } from '../lib/compartir'
 import { explicarPedido } from '../lib/explicarPedido'
 import { textoDistancia } from '../lib/geo'
-import { horaCorta } from '../lib/horarios'
-import { esIphone, instalar, usePuedeInstalar, yaInstalada } from '../lib/instalar'
-import { comoLlegar, queLleva, textoRecojo } from '../lib/producto'
+import { comoLlegar, queLleva } from '../lib/producto'
 import { useTitulo } from '../lib/useTitulo'
 import { ETIQUETA_ESTADO, hayQrPara, INTERVALO_SONDEO_MS } from '../services/pago'
 import Calificar from '../components/Calificar'
 import Confirmar from '../components/Confirmar'
 import ModalPagoQr from '../components/ModalPagoQr'
 import { Button, Cabecera, CodigoBox, Enlace, EnlaceExterno, GhostButton, LinkButton, Skeleton, Vacio } from '../components/ui'
-
-function Paso({ hecho, actual, titulo, children }: { hecho: boolean; actual?: boolean; titulo: string; children: React.ReactNode }) {
-  return (
-    <li className="relative flex gap-3 pb-5 last:pb-0">
-      <span aria-hidden className="absolute bottom-0 left-[0.6875rem] top-6 w-0.5 bg-border [li:last-child>&]:hidden" />
-      <span
-        className={`relative grid size-6 shrink-0 place-items-center rounded-full ${
-          hecho ? 'bg-brand text-primary-foreground' : actual ? 'border-2 border-ambar bg-ambar-soft' : 'border-2 border-border bg-card'
-        }`}
-      >
-        {hecho && <Check className="size-4" strokeWidth={3} aria-hidden />}
-      </span>
-      <div className="min-w-0">
-        <p className="text-base font-bold leading-6 text-ink">{titulo}</p>
-        <p className="text-sm text-muted-foreground">{children}</p>
-      </div>
-    </li>
-  )
-}
 
 function Dato({ nombre, children }: { nombre: string; children: React.ReactNode }) {
   return (
@@ -68,7 +46,6 @@ function mensajeDelPedido(r: ReservaConBolsa): string {
 function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean }) {
   const { qrAutomatico, cancelarReserva, mostrarToast } = useStore()
   const { lugar, distanciaA } = useLugar()
-  const puedeInstalar = usePuedeInstalar()
   const [pagando, setPagando] = useState(false)
   const [calificando, setCalificando] = useState(false)
   const [preguntando, setPreguntando] = useState<'cancelar' | null>(null)
@@ -145,25 +122,6 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
      </div>
 
      <div className="space-y-5">
-      {activa && (
-        <ol className="rounded-3xl border border-border bg-card p-5 shadow-suave">
-          <Paso hecho titulo="Reservado">
-            {queLleva(reserva.cantidad, bolsa.titulo)}
-          </Paso>
-          <Paso hecho={pagado} actual={!pagado} titulo={pagado ? 'Pagado con QR' : faltaPagar ? 'Falta pagar' : verificando ? 'Revisando tu pago' : 'Pagas al recoger'}>
-            {pagado
-              ? `Bs ${reserva.total}. No tienes que pagar nada en el negocio.`
-              : faltaPagar
-                ? `Bs ${reserva.total} con QR, hasta las ${horaCorta(reserva.pagarHasta!)}.`
-                : verificando
-                  ? 'Te avisamos aquí en cuanto lo confirmemos.'
-                  : `Bs ${reserva.total} en efectivo. Lleva el monto justo si puedes.`}
-          </Paso>
-          <Paso hecho={false} actual={porRecoger && pagado} titulo={textoRecojo(bolsa)}>
-            {vendedor.nombre}, {vendedor.direccion}. Cuando te lo entreguen, el negocio lo marca y aquí podrás calificarlo.
-          </Paso>
-        </ol>
-      )}
 
       <dl className="divide-y divide-border rounded-3xl border border-border bg-card px-5 shadow-suave">
         <Dato nombre="Negocio">
@@ -228,23 +186,6 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
         </div>
       )}
 
-      {enPie && (recien || entregada) && (
-        <section className="space-y-3 rounded-3xl bg-brand-soft p-5">
-          <p className="text-base font-bold text-brand-dark">¿Conoces a alguien a quien le sirva?</p>
-          <p className="text-sm text-brand-dark">Mientras más vecinos reserven, más negocios publican lo que les sobra.</p>
-          <GhostButton full onClick={() => compartir('Rescaté comida del día con descuento en Caserita. Mira qué hay hoy:', '/')}>
-            <Share2 className="size-5" aria-hidden /> Compartir Caserita
-          </GhostButton>
-          {!yaInstalada && puedeInstalar && (
-            <GhostButton full onClick={() => void instalar()}>
-              <Download className="size-5" aria-hidden /> Poner Caserita en mi celular
-            </GhostButton>
-          )}
-          {!yaInstalada && !puedeInstalar && esIphone && (
-            <p className="text-sm text-brand-dark">Para tener tu código a un toque: en Safari toca Compartir y luego «Agregar a inicio».</p>
-          )}
-        </section>
-      )}
 
      </div>
 

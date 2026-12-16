@@ -4,7 +4,6 @@ import { WHATSAPP_CASERITA } from '../data/contacto'
 import { cambiarDemo, enDemo } from '../lib/almacen'
 import { enlaceWhatsApp } from '../lib/celular'
 import { compartir } from '../lib/compartir'
-import { NOMBRE_FORMA } from '../lib/cuenta'
 import { alternarFavorito, useFavoritos } from '../lib/favoritos'
 import { esIphone, instalar, usePuedeInstalar, yaInstalada } from '../lib/instalar'
 import { useTitulo } from '../lib/useTitulo'
@@ -28,54 +27,61 @@ function Opcion({ icono, children }: { icono: React.ReactNode; children: React.R
   )
 }
 
-/** Quién es y sus datos para recoger. Al entrar o salir de una cuenta se arma de nuevo, con los datos de esa cuenta. */
-function Datos() {
-  const { mostrarToast, guardarUsuario, entrada, cuenta } = useStore()
+/** Quién es: su nombre y, si entró con una cuenta, su correo. Sin cuenta, el botón para entrar. */
+function Quien() {
+  const { entrada, cuenta } = useStore()
+  const usuario = useUsuario()
+  const [ingresando, setIngresando] = useState(false)
+  const hayFormas = Object.keys(entrada).length > 0
+
+  return (
+    <>
+      <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-suave">
+        <div className="flex items-center gap-4">
+          <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand text-xl font-extrabold text-primary-foreground">
+            {(usuario.nombre || 'V').charAt(0).toUpperCase()}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-lg font-bold text-ink">{usuario.nombre || 'Vecino de Caserita'}</p>
+            {cuenta?.correo && <p className="truncate text-sm text-muted-foreground">{cuenta.correo}</p>}
+          </div>
+        </div>
+        {!cuenta && hayFormas && (
+          <Button full onClick={() => setIngresando(true)}>
+            Iniciar sesión
+          </Button>
+        )}
+      </section>
+      {ingresando && <HojaIngreso onCerrar={() => setIngresando(false)} />}
+    </>
+  )
+}
+
+/** Nombre y celular para recoger. Se abre aparte, como «Mis datos» en las apps grandes. */
+function HojaDatos({ onCerrar }: { onCerrar: () => void }) {
+  const { mostrarToast, guardarUsuario } = useStore()
   const usuario = useUsuario()
   const [nombre, setNombre] = useState(usuario.nombre)
   const [telefono, setTelefono] = useState(usuario.telefono)
   const [guardando, setGuardando] = useState(false)
-  const [ingresando, setIngresando] = useState(false)
-  const hayFormas = Object.keys(entrada).length > 0
-
-  const guardar = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setGuardando(true)
-    try {
-      await guardarUsuario({ nombre: nombre.trim(), telefono: telefono.trim() })
-      mostrarToast('Datos guardados')
-    } catch {
-      // el aviso ya salió
-    } finally {
-      setGuardando(false)
-    }
-  }
-
-  const sucio = nombre.trim() !== usuario.nombre || telefono.trim() !== usuario.telefono
 
   return (
-    <>
-          <form onSubmit={guardar} className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-suave">
-            <div className="flex items-center gap-4">
-              <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand text-xl font-extrabold text-primary-foreground">
-                {(nombre || 'V').charAt(0).toUpperCase()}
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-lg font-bold text-ink">{nombre || 'Vecino de Caserita'}</p>
-                <p className="text-sm text-muted-foreground">
-                  {cuenta
-                    ? `Entraste con ${NOMBRE_FORMA[cuenta.proveedor]}${cuenta.correo ? ` · ${cuenta.correo}` : ''}`
-                    : hayFormas
-                      ? 'Sin cuenta: tus pedidos viven solo en este celular.'
-                      : 'Sin cuenta ni contraseña: tus pedidos viven en este celular.'}
-                </p>
-              </div>
-            </div>
-            {!cuenta && hayFormas && (
-              <Button full onClick={() => setIngresando(true)}>
-                Iniciar sesión
-              </Button>
-            )}
+    <Hoja titulo="Mis datos" onCerrar={onCerrar}>
+      {(cerrar) => {
+        const guardar = async (e: React.FormEvent) => {
+          e.preventDefault()
+          setGuardando(true)
+          try {
+            await guardarUsuario({ nombre: nombre.trim(), telefono: telefono.trim() })
+            mostrarToast('Datos guardados')
+            cerrar()
+          } catch {
+            // el aviso ya salió
+            setGuardando(false)
+          }
+        }
+        return (
+          <form onSubmit={guardar} className="space-y-3 pb-2">
             <Casillero
               icono={<UserRound className="size-5" aria-hidden />}
               etiqueta="Tu nombre"
@@ -93,16 +99,14 @@ function Datos() {
               inputMode="tel"
               autoComplete="tel"
             />
-            <p className="text-sm text-muted-foreground">Los ven el negocio que te entrega y el equipo de Caserita.</p>
-            {sucio && (
-              <Button full type="submit" disabled={guardando}>
-                {guardando ? 'Guardando…' : 'Guardar mis datos'}
-              </Button>
-            )}
+            <p className="text-sm text-muted-foreground">Los ve el negocio que te entrega.</p>
+            <Button full type="submit" disabled={guardando}>
+              {guardando ? 'Guardando…' : 'Guardar'}
+            </Button>
           </form>
-          {/* Fuera del formulario: la hoja tiene el suyo, y un formulario no va dentro de otro. */}
-          {ingresando && <HojaIngreso onCerrar={() => setIngresando(false)} />}
-    </>
+        )
+      }}
+    </Hoja>
   )
 }
 
@@ -114,6 +118,7 @@ export default function Perfil() {
   const puedeInstalar = usePuedeInstalar()
   const [comoInstalar, setComoInstalar] = useState(false)
   const [cambiandoClave, setCambiandoClave] = useState(false)
+  const [editando, setEditando] = useState(false)
 
   useTitulo('Mi perfil · Caserita', 'Tus datos para recoger, tus negocios favoritos y lo que llevas rescatado.')
 
@@ -122,9 +127,9 @@ export default function Perfil() {
       <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Perfil</h1>
 
       {/* Teléfono: todo en una fila. Computadora: dos columnas, y tres en pantalla ancha. */}
-      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8 lg:space-y-0 xl:grid-cols-3">
+      <div className={`space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8 lg:space-y-0 ${favoritos.length ? 'xl:grid-cols-3' : ''}`}>
         <div className="space-y-6">
-          <Datos key={`${usuario.id}:${cuenta?.proveedor ?? ''}`} />
+          <Quien />
 
           <section className="grid grid-cols-3 gap-2 rounded-3xl bg-brand-soft p-5 text-center">
             <div>
@@ -142,59 +147,58 @@ export default function Perfil() {
           </section>
         </div>
 
+        {/* Sin favoritos no sale nada: el corazón de cada negocio ya dice para qué sirve. */}
+        {favoritos.length > 0 && (
         <div className="lg:col-start-1 xl:col-start-auto">
           <section className="space-y-3">
             <h2 className="text-lg font-extrabold text-ink">Tus favoritos</h2>
-            {favoritos.length === 0 ? (
-              <p className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">
-                <Heart className="mt-0.5 size-5 shrink-0 text-rosa" aria-hidden />
-                Toca el corazón de un negocio que te guste y aquí lo encuentras rápido.
-              </p>
-            ) : (
-              <ul className="overflow-hidden rounded-3xl border border-border bg-card shadow-suave">
-                {favoritos.map((f) => (
-                  <li key={f.id} className="flex items-center border-b border-border last:border-b-0">
-                    <Enlace to={`/negocio/${f.id}`} className="tap flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 pl-4">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-soft text-base font-extrabold text-brand-dark">
-                        {f.nombre.charAt(0).toUpperCase()}
-                      </span>
-                      <span className="min-w-0">
-                        <b className="block truncate text-base text-ink">{f.nombre}</b>
-                        <span className="block truncate text-sm text-muted-foreground">{f.direccion}</span>
-                      </span>
-                    </Enlace>
-                    <button
-                      type="button"
-                      aria-label={`Quitar ${f.nombre} de tus favoritos`}
-                      onClick={() => alternarFavorito(f)}
-                      className="tap grid size-14 shrink-0 place-items-center"
-                    >
-                      <Heart className="size-5 fill-rosa text-rosa" aria-hidden />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ul className="overflow-hidden rounded-3xl border border-border bg-card shadow-suave">
+              {favoritos.map((f) => (
+                <li key={f.id} className="flex items-center border-b border-border last:border-b-0">
+                  <Enlace to={`/negocio/${f.id}`} className="tap flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 pl-4">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-soft text-base font-extrabold text-brand-dark">
+                      {f.nombre.charAt(0).toUpperCase()}
+                    </span>
+                    <span className="min-w-0">
+                      <b className="block truncate text-base text-ink">{f.nombre}</b>
+                      <span className="block truncate text-sm text-muted-foreground">{f.direccion}</span>
+                    </span>
+                  </Enlace>
+                  <button
+                    type="button"
+                    aria-label={`Quitar ${f.nombre} de tus favoritos`}
+                    onClick={() => alternarFavorito(f)}
+                    className="tap grid size-14 shrink-0 place-items-center"
+                  >
+                    <Heart className="size-5 fill-rosa text-rosa" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
           </section>
         </div>
+        )}
 
         <div className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 xl:col-start-auto xl:row-span-1 xl:row-start-auto">
           <section className="overflow-hidden rounded-3xl border border-border bg-card shadow-suave">
+            <button type="button" onClick={() => setEditando(true)} className={OPCION}>
+              <Opcion icono={<UserRound className="size-5" aria-hidden />}>Mis datos</Opcion>
+            </button>
             <button type="button" onClick={abrirSelector} className={OPCION}>
               <Opcion icono={<MapPin className="size-5" aria-hidden />}>
                 Dónde recoges
-                <span className="block truncate text-sm font-normal text-muted-foreground">{lugar ? lugar.nombre : 'Todavía no lo elegiste'}</span>
+                {lugar && <span className="block truncate text-sm font-normal text-muted-foreground">{lugar.nombre}</span>}
               </Opcion>
             </button>
             <Enlace to="/como-funciona" className={OPCION}>
               <Opcion icono={<ListChecks className="size-5" aria-hidden />}>Cómo funciona</Opcion>
             </Enlace>
             <Enlace to="/reglas" className={OPCION}>
-              <Opcion icono={<ScrollText className="size-5" aria-hidden />}>Reglas: pagos, recojo y devoluciones</Opcion>
+              <Opcion icono={<ScrollText className="size-5" aria-hidden />}>Reglas</Opcion>
             </Enlace>
             {WHATSAPP_CASERITA && (
               <a href={enlaceWhatsApp(WHATSAPP_CASERITA, 'Hola, necesito ayuda con Caserita.')} target="_blank" rel="noreferrer" className={OPCION}>
-                <Opcion icono={<CircleHelp className="size-5" aria-hidden />}>Ayuda por WhatsApp</Opcion>
+                <Opcion icono={<CircleHelp className="size-5" aria-hidden />}>Ayuda</Opcion>
               </a>
             )}
             <button type="button" onClick={() => compartir('En Caserita hay comida del día con descuento en Santa Cruz. Mira qué hay hoy:', '/')} className={OPCION}>
@@ -202,7 +206,7 @@ export default function Perfil() {
             </button>
             {!yaInstalada && (puedeInstalar || esIphone) && (
               <button type="button" onClick={() => (puedeInstalar ? void instalar() : setComoInstalar(true))} className={OPCION}>
-                <Opcion icono={<Download className="size-5" aria-hidden />}>Poner Caserita en mi celular</Opcion>
+                <Opcion icono={<Download className="size-5" aria-hidden />}>Instalar la app</Opcion>
               </button>
             )}
             {cuenta?.proveedor === 'correo' && (
@@ -212,10 +216,7 @@ export default function Perfil() {
             )}
             {cuenta && (
               <button type="button" onClick={() => void salir().then(() => mostrarToast('Cerraste sesión'))} className={OPCION}>
-                <Opcion icono={<LogOut className="size-5" aria-hidden />}>
-                  Cerrar sesión
-                  <span className="block truncate text-sm font-normal text-muted-foreground">Tus pedidos vuelven cuando entres otra vez</span>
-                </Opcion>
+                <Opcion icono={<LogOut className="size-5" aria-hidden />}>Cerrar sesión</Opcion>
               </button>
             )}
           </section>
@@ -230,7 +231,7 @@ export default function Perfil() {
                 </>
               ) : (
                 <>
-                  ¿Tienes un negocio de comida? <b className="text-ink">Vende en Caserita</b>
+                  ¿Tienes un negocio? <b className="text-ink">Vende en Caserita</b>
                 </>
               )}
             </span>
@@ -255,6 +256,7 @@ export default function Perfil() {
         </div>
       </div>
 
+      {editando && <HojaDatos onCerrar={() => setEditando(false)} />}
       {cambiandoClave && <HojaClave onCerrar={() => setCambiandoClave(false)} />}
       {comoInstalar && (
         <Hoja titulo="Caserita en tu iPhone" onCerrar={() => setComoInstalar(false)}>
@@ -263,7 +265,6 @@ export default function Perfil() {
             <li>Toca el botón Compartir, el cuadrado con una flecha hacia arriba.</li>
             <li>Elige «Agregar a inicio».</li>
           </ol>
-          <p className="mt-4 text-sm text-muted-foreground">Queda con su ícono, como cualquier otra aplicación, y se abre a pantalla completa.</p>
         </Hoja>
       )}
     </div>

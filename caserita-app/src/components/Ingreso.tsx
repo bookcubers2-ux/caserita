@@ -126,19 +126,12 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: () =>
         <ArrowLeft className="size-4" aria-hidden /> {paso === 'correo' ? 'Otras formas de entrar' : 'Usar otro correo'}
       </button>
 
-      <p className="text-base text-muted-foreground">
-        {paso === 'correo' && 'Escribe tu correo. Si ya tienes cuenta te pedimos tu contraseña; si no, la creamos en un momento.'}
-        {paso === 'entrar' && (
-          <>
-            Escribe tu contraseña de <span className="font-semibold text-ink">{correo.trim().toLowerCase()}</span>.
-          </>
-        )}
-        {paso === 'crear' && (
-          <>
-            Crea tu cuenta con <span className="font-semibold text-ink">{correo.trim().toLowerCase()}</span>. Elige una contraseña de al menos 8 letras o números.
-          </>
-        )}
-      </p>
+      {paso !== 'correo' && (
+        <p className="text-base text-muted-foreground">
+          {paso === 'crear' && 'Cuenta nueva para '}
+          <span className="font-semibold text-ink">{correo.trim().toLowerCase()}</span>
+        </p>
+      )}
 
       {error && (
         <p role="alert" className={AVISO}>
@@ -177,8 +170,8 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: () =>
           {/* Para que el celular guarde la contraseña junto al correo correcto. */}
           <input type="email" name="email" autoComplete="username" value={correo.trim()} readOnly hidden />
           <CasilleroClave
-            etiqueta={paso === 'crear' ? 'Elige una contraseña' : 'Tu contraseña'}
-            placeholder={paso === 'crear' ? 'Elige una contraseña' : 'Tu contraseña'}
+            etiqueta={paso === 'crear' ? 'Elige una contraseña, de 8 o más' : 'Tu contraseña'}
+            placeholder={paso === 'crear' ? 'Contraseña (8 o más)' : 'Tu contraseña'}
             autoComplete={paso === 'crear' ? 'new-password' : 'current-password'}
             value={clave}
             onChange={(e) => setClave(e.target.value.slice(0, 100))}
@@ -194,7 +187,7 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: () =>
       {paso === 'entrar' && WHATSAPP_CASERITA && (
         <p className="text-center text-sm">
           <a href={olvido} target="_blank" rel="noopener noreferrer" className={ENLACE}>
-            ¿Olvidaste tu contraseña? Escríbenos por WhatsApp
+            ¿Olvidaste tu contraseña?
           </a>
         </p>
       )}
@@ -206,7 +199,7 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: () =>
  * Los botones para entrar con Google, Facebook, Apple o el correo. Solo salen los que están
  * encendidos en el servidor. `sinCuenta` agrega el camino de siempre: reservar con nombre y celular.
  */
-export function Ingreso({ texto, onListo, sinCuenta }: { texto: string; onListo: () => void; sinCuenta?: () => void }) {
+export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo: () => void; sinCuenta?: () => void }) {
   const { entrada, entrar } = useStore()
   const [abriendo, setAbriendo] = useState<Proveedor | null>(null)
   const [conCorreo, setConCorreo] = useState(false)
@@ -234,12 +227,13 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto: string; onListo:
     <p className="text-center text-sm text-muted-foreground">
       Al continuar aceptas las{' '}
       <Enlace to="/reglas" className="font-semibold text-brand-dark underline underline-offset-2">
-        reglas de Caserita
-      </Enlace>
-      . Solo usamos tu nombre y tu correo para reconocerte.{' '}
+        reglas
+      </Enlace>{' '}
+      y la{' '}
       <Enlace to="/privacidad" className="font-semibold text-brand-dark underline underline-offset-2">
-        Tus datos
-      </Enlace>
+        privacidad
+      </Enlace>{' '}
+      de Caserita.
     </p>
   )
 
@@ -254,7 +248,7 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto: string; onListo:
 
   return (
     <div className="space-y-5 pb-2">
-      <p className="text-base text-muted-foreground">{texto}</p>
+      {texto && <p className="text-base text-muted-foreground">{texto}</p>}
       {error && (
         <p role="alert" className={AVISO}>
           {error}
@@ -302,7 +296,7 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto: string; onListo:
 export default function HojaIngreso({ onCerrar }: { onCerrar: () => void }) {
   return (
     <Hoja titulo="Inicia sesión" onCerrar={onCerrar}>
-      {(cerrar) => <Ingreso texto="Elige cómo quieres ingresar. Tus pedidos te siguen a cualquier celular o computadora." onListo={cerrar} />}
+      {(cerrar) => <Ingreso onListo={cerrar} />}
     </Hoja>
   )
 }

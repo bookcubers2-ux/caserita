@@ -35,9 +35,7 @@ export default function HojaClave({ onCerrar }: { onCerrar: () => void }) {
         }
         return (
           <form onSubmit={enviar} noValidate className="space-y-4 pb-2">
-            <p className="text-base text-muted-foreground">
-              Para <span className="font-semibold text-ink">{cuenta?.correo}</span>. Si te dimos una contraseña provisoria, escríbela como la de ahora.
-            </p>
+            <p className="text-base font-semibold text-ink">{cuenta?.correo}</p>
             {error && (
               <p role="alert" className="rounded-2xl bg-ambar-soft p-3 text-sm font-bold text-ambar-ink">
                 {error}
@@ -46,7 +44,7 @@ export default function HojaClave({ onCerrar }: { onCerrar: () => void }) {
             <input type="email" name="email" autoComplete="username" value={cuenta?.correo ?? ''} readOnly hidden />
             <CasilleroClave
               etiqueta="Tu contraseña de ahora"
-              placeholder="Tu contraseña de ahora"
+              placeholder="Contraseña de ahora"
               autoComplete="current-password"
               value={actual}
               onChange={(e) => setActual(e.target.value.slice(0, 100))}

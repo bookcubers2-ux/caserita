@@ -163,7 +163,6 @@ export function CodigoBox({ codigo }: { codigo: string }) {
     <div className="rounded-3xl border-2 border-dashed border-brand/40 bg-brand-soft p-6 text-center">
       <p className="text-xs font-bold uppercase tracking-widest text-brand-dark">Tu código para recoger</p>
       <p className="mt-2 font-mono text-5xl font-extrabold tracking-[0.2em] text-brand-dark">{codigo}</p>
-      <p className="mt-2 text-sm font-semibold text-brand-dark">Muéstralo o dilo en el negocio</p>
     </div>
   )
 }

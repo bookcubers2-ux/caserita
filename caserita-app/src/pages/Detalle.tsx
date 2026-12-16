@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { ChevronRight, Clock, Leaf, MapPin, Navigation, Share2, ShoppingBag } from 'lucide-react'
+import { ChevronRight, Clock, MapPin, Navigation, Share2, ShoppingBag } from 'lucide-react'
 import type { BolsaConVendedor } from '../types'
 import { REFRESCO_MS, useSondeo, useStore } from '../store'
 import { useLugar } from '../lugar'
@@ -10,7 +10,6 @@ import { agotado, apuro, cerrado, comoLlegar, textoQuedan, textoRecojo } from '.
 import { useAhora } from '../lib/useAhora'
 import { useBolsa } from '../lib/useBolsa'
 import { useTitulo } from '../lib/useTitulo'
-import { descuento } from '../data/precios'
 import { esFotoDeReferencia } from '../data/seed'
 import Corazon from '../components/Corazon'
 import Foto from '../components/Foto'
@@ -42,7 +41,6 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
   const sinStock = agotado(bolsa)
   const yaCerro = cerrado(bolsa, ahora)
   const falta = apuro(bolsa, ahora)
-  const ahorro = bolsa.precioViejo - bolsa.precioNuevo
   const otros = bolsas.filter((b) => b.vendedorId === bolsa.vendedorId && b.id !== bolsa.id)
   const sePuede = !sinStock && !yaCerro
 
@@ -95,16 +93,15 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
             <p className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className="text-4xl font-extrabold text-brand">Bs {bolsa.precioNuevo}</span>
               <PrecioAntes bolsa={bolsa} className="text-lg" />
-              {descuento(bolsa) > 0 && <span className="text-sm font-bold text-brand-dark">Ahorras Bs {ahorro}</span>}
             </p>
             <p className="mt-3 text-base text-ink">{bolsa.descripcion}</p>
           </div>
 
           <div className="divide-y divide-border rounded-3xl border border-border bg-card px-4 shadow-suave">
             <Renglon icono={<Clock className="size-5" aria-hidden />} titulo={textoRecojo(bolsa, ahora)}>
-              <p className={`text-sm ${falta ? 'font-bold text-ambar-ink' : 'text-muted-foreground'}`}>
-                {yaCerro ? 'Esta comida era solo de hoy.' : falta ? `${falta} para recoger` : 'Llega dentro de ese horario: después ya no se entrega.'}
-              </p>
+              {(yaCerro || falta) && (
+                <p className={`text-sm ${falta ? 'font-bold text-ambar-ink' : 'text-muted-foreground'}`}>{yaCerro ? 'Esta comida era solo de hoy.' : `${falta} para recoger`}</p>
+              )}
             </Renglon>
             <Renglon icono={<MapPin className="size-5" aria-hidden />} titulo={vendedor.direccion}>
               {km !== null && (
@@ -117,9 +114,7 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
                 <Navigation className="size-4" aria-hidden /> Cómo llegar
               </a>
             </Renglon>
-            <Renglon icono={<ShoppingBag className="size-5" aria-hidden />} titulo={yaCerro ? 'Ya no se puede reservar' : textoQuedan(bolsa)}>
-              <p className="text-sm text-muted-foreground">Reservas aquí y recoges en el negocio. No hay envío a domicilio.</p>
-            </Renglon>
+            <Renglon icono={<ShoppingBag className="size-5" aria-hidden />} titulo={yaCerro ? 'Ya no se puede reservar' : textoQuedan(bolsa)} />
           </div>
 
           <div className="hidden lg:block">{boton}</div>
@@ -137,11 +132,6 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
             </span>
             <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
           </Enlace>
-
-          <div className="flex items-center gap-3 rounded-2xl bg-brand-soft p-4">
-            <Leaf className="size-5 shrink-0 text-brand-dark" aria-hidden />
-            <p className="text-sm font-semibold text-brand-dark">Con esto evitas que se boten cerca de {bolsa.kgComida.toLocaleString('es-BO')} kg de comida.</p>
-          </div>
 
           <section className="space-y-3">
             <h2 className="text-lg font-extrabold text-ink">Lo que dicen los vecinos</h2>
