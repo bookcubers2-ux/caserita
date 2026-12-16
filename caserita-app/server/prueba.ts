@@ -974,6 +974,50 @@ espera(
 )
 espera((await conCorreo('entrar', { correo: 'lucia@correo.prueba', clave: provisoria.clave }, 'nav-correo-3')).status === 429, 'también desde otra red')
 
+console.log('23. una persona, una cuenta: Google y correo con el mismo correo')
+process.env.GOOGLE_CLIENT_ID = 'id-google'
+const fetchSinGoogle = globalThis.fetch
+const deGoogle: Record<string, { sub: string; correo: string; verificado: boolean }> = {
+  'g-marta': { sub: '333', correo: 'Marta@Correo.Prueba', verificado: true },
+  'g-pepa': { sub: '444', correo: 'pepa@correo.prueba', verificado: false },
+  'g-nora': { sub: '555', correo: 'nora@correo.prueba', verificado: true },
+}
+globalThis.fetch = (async (entradaUrl: string, init: RequestInit = {}) => {
+  const url = new URL(String(entradaUrl))
+  const g = deGoogle[url.searchParams.get('access_token') ?? (new Headers(init.headers).get('authorization') ?? '').replace('Bearer ', '')]
+  if (url.hostname === 'oauth2.googleapis.com') return g ? responder({ aud: 'id-google', sub: g.sub }) : responder({ error: 'invalid_token' }, 400)
+  if (url.hostname === 'www.googleapis.com') return g ? responder({ sub: g.sub, name: 'Con Google', email: g.correo, email_verified: g.verificado }) : responder({}, 401)
+  return fetchSinGoogle(entradaUrl, init)
+}) as typeof fetch
+const red23 = { 'x-real-ip': '10.0.0.23' }
+const correo23 = (paso: string, datos: Record<string, unknown>, navegador: string) => api('POST', `/correo/${paso}`, datos, { 'x-cliente-id': navegador, ...red23 })
+const google23 = (credencial: string, navegador: string) => api('POST', '/entrar', { proveedor: 'google', credencial }, { 'x-cliente-id': navegador })
+const buscar23 = async (correo: string) => (await correo23('buscar', { correo }, 'nav-busca-23')).cuerpo as { existe: boolean; entraCon: string | null }
+const marta = (await correo23('crear', { correo: 'marta@correo.prueba', clave: 'guayaba2026', nombre: 'Marta' }, 'nav-marta-1')).cuerpo as Abierta
+const pedidoMarta = await api('POST', '/reservas', { bolsaId: deRosa, metodoPago: 'efectivo', nombre: 'Marta' }, { 'x-cliente-id': marta.clienteId })
+espera(pedidoMarta.status === 200 || pedidoMarta.status === 201, 'Marta crea su cuenta con correo y reserva')
+const martaG = await google23('g-marta', 'nav-marta-2')
+espera(martaG.status === 200 && (martaG.cuerpo as Entrada).clienteId === marta.clienteId, 'otro día entra con Google y el mismo correo, ya confirmado: es la misma cuenta')
+espera(
+  ((await api('GET', '/reservas', undefined, { 'x-cliente-id': marta.clienteId })).cuerpo as { id: string }[]).some((r) => r.id === (pedidoMarta.cuerpo as { id: string }).id),
+  'y ve el pedido que hizo con su correo',
+)
+espera((await correo23('entrar', { correo: 'marta@correo.prueba', clave: 'guayaba2026' }, 'nav-marta-3')).status === 409, 'la contraseña, puesta sin confirmar el correo, deja de valer: ahora entra con Google')
+const buscaMarta = await buscar23('marta@correo.prueba')
+espera(!buscaMarta.existe && buscaMarta.entraCon === 'google', 'al escribir su correo, la app le dice que entra con Google')
+espera((await correo23('crear', { correo: 'marta@correo.prueba', clave: 'otra-clave-1', nombre: 'Marta' }, 'nav-marta-3')).status === 409, 'y no deja crear otra cuenta con ese correo')
+espera(((await google23('g-marta', 'nav-marta-4')).cuerpo as Entrada).clienteId === marta.clienteId, 'volver a entrar con Google sigue siendo la misma cuenta')
+const pepa = (await correo23('crear', { correo: 'pepa@correo.prueba', clave: 'carambola26', nombre: 'Pepa' }, 'nav-pepa-1')).cuerpo as Abierta
+espera(((await google23('g-pepa', 'nav-pepa-2')).cuerpo as Entrada).clienteId !== pepa.clienteId, 'si Google no confirmó el correo, no se une a nada')
+espera((await correo23('entrar', { correo: 'pepa@correo.prueba', clave: 'carambola26' }, 'nav-pepa-3')).status === 200, 'y la contraseña de esa cuenta sigue valiendo')
+const nora = (await google23('g-nora', 'nav-nora-1')).cuerpo as Entrada
+const buscaNora = await buscar23('nora@correo.prueba')
+espera(Boolean(nora.clienteId) && !buscaNora.existe && buscaNora.entraCon === 'google', 'quien entró primero con Google y después prueba con su correo, se entera de que entra con Google')
+espera((await correo23('crear', { correo: 'nora@correo.prueba', clave: 'pitahaya2026', nombre: 'Nora' }, 'nav-nora-2')).status === 409, 'y no se le crea una segunda cuenta')
+espera(((await buscar23('nadie23@correo.prueba')).entraCon ?? null) === null, 'un correo sin ninguna cuenta no entra con nada')
+globalThis.fetch = fetchSinGoogle
+delete process.env.GOOGLE_CLIENT_ID
+
 process.env.DATABASE_URL = 'postgres://no-se-usa'
 espera((await api('POST', '/reiniciar', undefined, admin)).status === 403, 'en la base real no se puede reiniciar, ni con la clave')
 delete process.env.DATABASE_URL

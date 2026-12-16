@@ -19,6 +19,8 @@ export interface Identidad {
   sub: string
   nombre: string
   correo: string
+  /** El servicio confirmó que el correo es suyo. Solo así se une a una cuenta creada con ese correo. */
+  verificado?: boolean
 }
 
 const IDENTIFICADOR: Record<Proveedor, () => string> = {
@@ -53,7 +55,7 @@ async function conGoogle(credencial: string): Promise<Identidad | null> {
   if (!permiso || texto(permiso.aud) !== IDENTIFICADOR.google() || !texto(permiso.sub)) return null
   const persona = await leer('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { authorization: `Bearer ${credencial}` } })
   if (!persona || texto(persona.sub) !== texto(permiso.sub)) return null
-  return { sub: texto(persona.sub), nombre: texto(persona.name), correo: texto(persona.email) }
+  return { sub: texto(persona.sub), nombre: texto(persona.name), correo: texto(persona.email), verificado: persona.email_verified === true }
 }
 
 /** Facebook: se pregunta de qué app es el permiso y, si es de la nuestra, de quién. */

@@ -133,7 +133,8 @@ const deEjemplo = (correo: string, nombre?: string): CuentaAbierta => ({
 })
 
 /** Si el correo ya tiene cuenta se pide su contraseña; si no, se crea una. */
-export const buscarCorreo = async (correo: string): Promise<{ existe: boolean }> =>
+/** `entraCon`: ese correo ya entra con Google (u otro), y por ahí tiene que seguir. */
+export const buscarCorreo = async (correo: string): Promise<{ existe: boolean; entraCon?: string | null }> =>
   local ? { existe: false } : pedir('/correo/buscar', json('POST', { correo }))
 
 export const crearConCorreo = async (correo: string, clave: string, nombre: string): Promise<CuentaAbierta> =>

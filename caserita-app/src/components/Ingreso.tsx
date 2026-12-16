@@ -79,7 +79,7 @@ type Paso = 'correo' | 'entrar' | 'crear'
  * Entrar con correo y contraseña, en pasos cortos como las apps grandes: primero el correo, y
  * según tenga cuenta o no, se pide la contraseña o se crea la cuenta con nombre y contraseña.
  */
-function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: () => void }) {
+function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: (aviso?: string) => void }) {
   const { entrarConCorreo } = useStore()
   const [paso, setPaso] = useState<Paso>('correo')
   const [correo, setCorreo] = useState('')
@@ -106,12 +106,16 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: () =>
     setEnviando(true)
     try {
       if (paso === 'correo') {
-        ir((await api.buscarCorreo(correo)).existe ? 'entrar' : 'crear')
+        const { existe, entraCon } = await api.buscarCorreo(correo)
+        // Ya entra con Google: de vuelta a los botones, con el aviso, para no crear una segunda cuenta.
+        if (!existe && entraCon) return onVolver(`Ese correo entra con ${NOMBRE_PROVEEDOR[entraCon as Proveedor] ?? entraCon}.`)
+        ir(existe ? 'entrar' : 'crear')
       } else {
         await entrarConCorreo(paso, { correo, clave, nombre })
         return onListo()
       }
     } catch (e) {
+      if (e instanceof ErrorApi && e.status === 409 && /entra con/.test(e.message)) return onVolver(e.message)
       if (e instanceof ErrorApi && e.status === 409) ir('entrar', 'Ese correo ya tiene cuenta. Escribe tu contraseña.')
       else setError(mensajeDe(e, 'No pudimos entrar. Revisa tu señal e inténtalo de nuevo.'))
     }
@@ -122,7 +126,7 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: () =>
 
   return (
     <form onSubmit={enviar} noValidate className="space-y-4">
-      <button type="button" onClick={paso === 'correo' ? onVolver : () => ir('correo')} className={`${ENLACE} flex items-center gap-1.5 text-sm no-underline`}>
+      <button type="button" onClick={paso === 'correo' ? () => onVolver() : () => ir('correo')} className={`${ENLACE} flex items-center gap-1.5 text-sm no-underline`}>
         <ArrowLeft className="size-4" aria-hidden /> {paso === 'correo' ? 'Otras formas de entrar' : 'Usar otro correo'}
       </button>
 
@@ -240,7 +244,13 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo
   if (conCorreo) {
     return (
       <div className="space-y-5 pb-2">
-        <ConCorreo onListo={onListo} onVolver={() => setConCorreo(false)} />
+        <ConCorreo
+          onListo={onListo}
+          onVolver={(aviso) => {
+            setConCorreo(false)
+            setError(aviso ?? '')
+          }}
+        />
         {pie}
       </div>
     )
