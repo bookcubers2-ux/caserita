@@ -220,6 +220,8 @@ export interface Cuentas {
   cuentas: CuentaCasera[]
   devoluciones: Devolucion[]
   historial: { id: string; nombre: string; pedidos: number; netoCentavos: number; fecha: string }[]
+  /** Para agregar Caserita a Claude: con esto solo se puede consultar. */
+  claude: { enlace: string; clave: string }
 }
 
 export interface DatosCasera {

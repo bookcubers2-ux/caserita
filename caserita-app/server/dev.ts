@@ -42,7 +42,7 @@ createServer(async (req, res) => {
     cuerpo,
     crudo,
   })
-  if (r.status === 204) return res.writeHead(204).end()
+  if (r.status === 204 || (r.cuerpo === undefined && !r.imagen)) return res.writeHead(r.status).end()
   if (r.imagen) return res.writeHead(200, { ...CABECERAS_IMAGEN, 'Content-Type': r.imagen.tipo }).end(r.imagen.bytes)
   res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify(r.cuerpo))

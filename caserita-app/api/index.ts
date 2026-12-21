@@ -74,7 +74,7 @@ async function atender(req: VercelRequest, res: VercelResponse) {
     return res.status(200).end(r.imagen.bytes)
   }
   res.setHeader('Cache-Control', 'no-store')
-  if (r.status === 204) return res.status(204).end()
+  if (r.status === 204 || r.cuerpo === undefined) return res.status(r.status).end()
   // Respuesta escrita a mano en UTF-8 por la misma razón.
   res.statusCode = r.status
   res.setHeader('Content-Type', 'application/json; charset=utf-8')

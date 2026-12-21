@@ -210,6 +210,32 @@ function OlvidoClave({ hacer }: { hacer: (cambio: (clave: string) => Promise<unk
   )
 }
 
+/** Los dos datos que pide Claude para poder preguntarle por las ventas. La clave no se muestra: solo se copia. */
+function ConectarClaude({ enlace, clave }: { enlace: string; clave: string }) {
+  return (
+    <section className="space-y-3">
+      <h2 className="text-base font-bold text-ink">Conectar con Claude</h2>
+      <div className="rounded-3xl border border-border bg-card p-5 shadow-suave lg:max-w-xl">
+        <dl className="divide-y divide-border">
+          {[
+            { nombre: 'Enlace', visto: enlace, texto: enlace },
+            { nombre: 'Clave', visto: '••••••••••••', texto: clave },
+          ].map((d) => (
+            <div key={d.nombre} className="flex items-center justify-between gap-3 py-3 first:pt-0">
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{d.nombre}</dt>
+                <dd className="truncate text-sm font-bold text-ink">{d.visto}</dd>
+              </div>
+              <Copiar texto={d.texto} que={d.nombre === 'Clave' ? 'la clave' : 'el enlace'} />
+            </div>
+          ))}
+        </dl>
+        <EnlaceExterno href="https://claude.ai/customize/connectors">Abrir Claude</EnlaceExterno>
+      </div>
+    </section>
+  )
+}
+
 export default function Cuentas() {
   useTitulo('Cuentas · Caserita', 'Cuánto falta pagarle a cada negocio y qué hay que devolver.')
   const equipo = useEquipo(api.getCuentas)
@@ -278,6 +304,7 @@ export default function Cuentas() {
           )}
 
           <OlvidoClave hacer={hacer} />
+          <ConectarClaude {...datos.claude} />
         </>
       )}
     </PantallaEquipo>

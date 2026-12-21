@@ -141,6 +141,14 @@ La casera ve su propia cuenta en "Lo publicado hoy y mi cuenta".
 - `https://www.caserita.shop/api/admin/reservas?clave=CASERITA_SECRETO` lista todos los pedidos (JSON).
 - `https://www.caserita.shop/api/salud` dice si la base, Telegram, PagosYa y el correo están configurados.
 
+## Preguntarle a Claude
+
+En `/cuentas`, abajo, **Conectar con Claude** da un enlace y una clave. En Claude: Personalizar, Conectores, agregar uno propio; se pega el enlace, se elige clave de API con `Authorization: Bearer` y se pega la clave.
+
+- Solo consulta: ventas, pedidos, deudas, lo que está a la venta y los negocios. No puede cambiar nada.
+- No muestra celulares, correos ni códigos de negocio. Del cliente sale solo el primer nombre.
+- La clave sale de `CASERITA_SECRETO`: si se cambia esa, cambia también y hay que volver a conectarlo.
+
 ## Cómo correrlo en la computadora
 
 ```bash
@@ -161,6 +169,7 @@ Para probar Telegram en local, crear `caserita-app/.env` con las variables del `
 - `server/correo.ts`: correos con Resend (el de la contraseña). `src/pages/NuevaClave.tsx`: la página del enlace.
 - `server/avisos.ts`: avisos al celular (cifrado RFC 8291 y firma RFC 8292). `src/lib/avisos.ts` y `src/components/Avisos.tsx`: activarlos en la app. `public/actualizar.js`: los muestra aunque la app esté cerrada.
 - `server/pagosya.ts`: conexión con PagosYa. `src/components/PanelQrAutomatico.tsx`: la pantalla del QR por pedido.
+- `server/mcp.ts`: el idioma con que Claude pregunta (MCP). Qué puede preguntar está en `server/app.ts`.
 - `src/lib/horarios.ts` y `src/data/precios.ts`: las reglas de horario, precio y comisión. Las usan la app, la API y el modo demo.
 - `src/pages/Cuentas.tsx` y `Caseras.tsx` (equipo), con `src/components/PantallaEquipo.tsx` y `src/lib/useEquipo.ts`; `src/pages/Reglas.tsx`; `src/lib/explicarPedido.ts` (qué se le dice al vecino en cada caso).
 - `server/app.ts`: la API (rutas y reglas). `server/db.ts` (Neon o PGlite), `server/esquema.ts` (tablas y catálogo inicial), `server/telegram.ts` (bot), `server/dev.ts` (servidor local), `server/prueba.ts` (prueba).
