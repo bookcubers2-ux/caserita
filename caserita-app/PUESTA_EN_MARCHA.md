@@ -44,10 +44,10 @@ Con esto, cada pedido crea su propio QR con el monto exacto y el banco confirma 
    - El Banco Económico crea un usuario nuevo, solo de consulta, y manda por SMS una contraseña temporal de 4 dígitos. Hay 72 horas para cambiarla en Banca por Internet (máximo 10 caracteres).
    - Al entrar a cambiarla, mirar qué permite ese usuario: si deja transferir o pagar, no entregarlo. Lo normal es que pueda ver saldo y movimientos.
    - En PagosYa, en **Credenciales API**, poner ese usuario nuevo, su contraseña y el número de cuenta. **Nunca el usuario personal del banco.**
-2. En su panel, registrar el webhook `https://www.caserita.shop/api/pagosya/webhook` con un secreto largo al azar.
+2. En su panel, **Webhooks**: URL `https://www.caserita.shop/api/pagosya/webhook`, activo, con el evento de pago completado. Al guardar aparece la **Clave Secreta (HMAC)**, que genera PagosYa.
 3. En Vercel → Settings → Environment Variables, agregar y después redesplegar:
-   - `PAGOSYA_API_KEY` = la clave de producción (`pk_live_...`)
-   - `PAGOSYA_WEBHOOK_SECRET` = el mismo secreto del paso 2
+   - `PAGOSYA_API_KEY` = la clave de producción (`pk_live_...`). En su panel, **Claves API**, sale como «API Key (Pública)»; igual no se comparte.
+   - `PAGOSYA_WEBHOOK_SECRET` = la Clave Secreta (HMAC) del paso 2
 4. Abrir `https://www.caserita.shop/api/salud`: debe decir `"pagosya":"activo"` y `"pagosyaWebhook":true`.
 5. Hacer una compra real con el producto más barato y mirar que el pedido quede pagado solo.
 
