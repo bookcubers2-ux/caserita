@@ -26,6 +26,7 @@ En el proyecto de Vercel: **Storage → Create Database → Neon (Postgres) → 
   - `TELEGRAM_CHAT_ID` = el chat de quien verifica (el mismo número que usaba Yoboleo, o escribir `/id` al bot después del paso 3)
   - `TELEGRAM_WEBHOOK_SECRET` = cualquier texto largo al azar
   - `CASERITA_SECRETO` = otro texto largo al azar (es la clave de administrador)
+    Guárdala también en una nota segura: Vercel no la vuelve a mostrar. Si se pierde, se pone una nueva ahí mismo (Edit → Value → Save) y se publica otra vez; los negocios tienen que volver a entrar con su código.
   - `APP_URL` = `https://www.caserita.shop`
 - Redesplegar (Deployments → Redeploy) para que tome las variables.
 
