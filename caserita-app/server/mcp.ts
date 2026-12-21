@@ -93,7 +93,7 @@ export async function contestar(mensaje: unknown, cabecera: (nombre: string) => 
       return bien({
         tools: servidor.herramientas.map(({ usar: _, ...h }) => ({
           ...h,
-          // Todas consultan y ninguna cambia nada, ni sale de Caserita.
+          // Todas consultan y ninguna cambia nada.
           annotations: { title: h.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         })),
         ...guardable,

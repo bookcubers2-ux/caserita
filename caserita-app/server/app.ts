@@ -2266,6 +2266,26 @@ async function deudasPara() {
   }
 }
 
+/** Lo que se le debe a PagosYa. Sin su credencial de facturación, o si no contesta, queda el cálculo propio. */
+async function comisionPara() {
+  const cobrado = await uno<{ total: number }>(`SELECT COALESCE(SUM(monto), 0)::int AS total FROM cobros WHERE estado = 'pagado' AND creado_en >= $1::bigint`, [
+    inicioDelDia(Date.now()) - 6 * DIA_MS,
+  ])
+  const propio = {
+    aproximada_ultimos_7_dias_bs: (cobrado?.total ?? 0) / 100,
+    como_se_paga: 'Con QR en el panel de PagosYa. Al cerrar cada ciclo sale la factura y hay 24 horas para pagarla; si se pasa, dejan de crearse los QR.',
+    donde_se_paga: 'https://www.pagosya.com.bo/checkout-web/comisiones',
+  }
+  if (!pagosya.comisionConfigurada()) return { datos_de_pagosya: 'sin conectar: falta su credencial de facturación', ...propio }
+  try {
+    return { datos_de_pagosya: await pagosya.comision(), ...propio }
+  } catch (e) {
+    console.error('[pagosya] comisión', e)
+    const mala = e instanceof pagosya.ErrorPagosYa && (e.status === 401 || e.status === 403)
+    return { datos_de_pagosya: mala ? 'PagosYa no aceptó la credencial de facturación' : 'PagosYa no contestó', ...propio }
+  }
+}
+
 async function productosPara() {
   await liberarSinPagar()
   const filas = await q<FilaBolsa>(`${SQL_BOLSAS} WHERE ${EN_VENTA} $1 ORDER BY b.cierra_en`, [Date.now()])
@@ -2337,6 +2357,13 @@ const CASERITA_PARA_CLAUDE: Servidor = {
       usar: deudasPara,
     },
     {
+      name: 'ver_comision_pagosya',
+      title: 'Ver comisión de PagosYa',
+      description: 'La comisión que se le debe a PagosYa por los cobros con QR: saldo, ciclo actual, últimas facturas y si algo está vencido. Es distinta del 20 % de Caserita.',
+      inputSchema: SIN_DATOS,
+      usar: comisionPara,
+    },
+    {
       name: 'ver_productos',
       title: 'Ver productos a la venta',
       description: 'La comida que está a la venta ahora mismo, con precio, cuántas quedan y hasta qué hora se recoge.',
@@ -2387,6 +2414,7 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
       webhookSecret: Boolean(process.env.TELEGRAM_WEBHOOK_SECRET),
       pagosya: pagosya.activo() ? (pagosya.modoPrueba() ? 'prueba' : 'activo') : 'apagado',
       pagosyaWebhook: pagosya.webhookConfigurado(),
+      pagosyaComision: pagosya.comisionConfigurada(),
       correo: correoActivo(),
     }
     try {

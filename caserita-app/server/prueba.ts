@@ -11,6 +11,7 @@ delete process.env.TELEGRAM_BOT_TOKEN
 delete process.env.TELEGRAM_CHAT_ID
 delete process.env.PAGOSYA_API_KEY
 delete process.env.PAGOSYA_WEBHOOK_SECRET
+delete process.env.PAGOSYA_BILLING_TOKEN
 process.env.PAGOSYA_URL = 'https://pagosya.prueba'
 
 import { createDecipheriv, createECDH, createHmac, createPublicKey, hkdfSync, randomBytes, verify, type ECDH } from 'node:crypto'
@@ -1387,7 +1388,7 @@ espera(inventado29.status === 404 && inventado29.error?.code === -32601 && (awai
 
 type Herr = { name: string; inputSchema: unknown; annotations: { readOnlyHint: boolean; destructiveHint: boolean }; usar?: unknown }
 const lista29 = (await mcp('tools/list')).result?.tools as Herr[]
-espera(lista29.length === 5 && lista29.every((h) => h.annotations.readOnlyHint && !h.annotations.destructiveHint && Boolean(h.inputSchema)), 'cinco consultas, todas de solo lectura')
+espera(lista29.length === 6 && lista29.every((h) => h.annotations.readOnlyHint && !h.annotations.destructiveHint && Boolean(h.inputSchema)), 'seis consultas, todas de solo lectura')
 
 const usar29 = async (name: string, args: Record<string, unknown> = {}) => {
   const r = (await mcp('tools/call', { name, arguments: args })).result as { content: { text: string }[]; isError: boolean }
@@ -1421,10 +1422,38 @@ espera(
 espera(((await usar29('ver_productos')).datos.a_la_venta as { producto: string; quedan: number }[]).some((x) => x.producto === 'Sopa para Claude' && x.quedan === 9), 'lo que está a la venta, con cuántas quedan')
 espera(((await usar29('ver_negocios')).datos.negocios as { negocio: string }[]).some((x) => x.negocio === 'Fonda Efectivo'), 'los negocios registrados')
 
+const comision29 = async () => (await usar29('ver_comision_pagosya')).datos as { datos_de_pagosya: unknown; aproximada_ultimos_7_dias_bs: number }
+espera(String((await comision29()).datos_de_pagosya).startsWith('sin conectar'), 'comisión de PagosYa: sin su credencial lo dice y da el cálculo propio')
+process.env.PAGOSYA_BILLING_TOKEN = 'credencial-facturas'
+const fetch29 = globalThis.fetch
+const pedidas29: string[] = []
+let falla29 = 0
+globalThis.fetch = (async (entradaUrl: string, init: RequestInit = {}) => {
+  const url = new URL(String(entradaUrl))
+  if (!url.pathname.endsWith('/commission-external')) return fetch29(entradaUrl, init)
+  pedidas29.push(`${init.method} ${url.searchParams.get('resource')} ${new Headers(init.headers).get('authorization')}`)
+  if (falla29) return responder({ error: 'x' }, falla29)
+  if (url.searchParams.get('resource') === 'summary')
+    return responder({ checkout_allowed: true, outstanding_amount: '0.17', overdue_amount: '0.00', current_cycle: null, owner_phone: '70012345', owner_email: 'a@b.c' })
+  return responder({ invoices: [{ id: 'f-1', status: 'open', due_at: '2027-01-24T22:00:00Z', total_amount: 0.17, customer_name: 'Ana', qr: 'data:x' }] })
+}) as typeof fetch
+espera(
+  JSON.stringify((await comision29()).datos_de_pagosya) ===
+    '{"resumen":{"checkout_allowed":true,"outstanding_amount":"0.17","overdue_amount":"0.00","current_cycle":null},"facturas":{"invoices":[{"status":"open","due_at":"2027-01-24T22:00:00Z","total_amount":0.17}]}}',
+  'con ella: saldo, vencido y facturas, sin datos personales ni QR',
+)
+espera(pedidas29.length === 2 && pedidas29.every((x) => x.startsWith('GET ') && x.endsWith('Bearer credencial-facturas')), 'solo pregunta, y con la credencial de facturación')
+falla29 = 401
+espera(String((await comision29()).datos_de_pagosya).includes('no aceptó'), 'si la credencial no sirve, lo dice')
+falla29 = 503
+espera(String((await comision29()).datos_de_pagosya).includes('no contestó'), 'si PagosYa está caído, queda el cálculo propio')
+globalThis.fetch = fetch29
+delete process.env.PAGOSYA_BILLING_TOKEN
+
 const todo29 = (
   await Promise.all([
     ...['hoy', 'este_mes', 'ultimos_30_dias'].flatMap((periodo) => [usar29('ver_ventas', { periodo }), usar29('ver_pedidos', { periodo })]),
-    ...['ver_deudas', 'ver_productos', 'ver_negocios'].map((h) => usar29(h)),
+    ...['ver_deudas', 'ver_comision_pagosya', 'ver_productos', 'ver_negocios'].map((h) => usar29(h)),
   ])
 )
   .map((x) => x.texto)

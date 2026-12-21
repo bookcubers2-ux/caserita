@@ -5,6 +5,7 @@
  * Variables:
  *   PAGOSYA_API_KEY         pk_live_... cobra de verdad; sk_test_... dibuja un QR que no se puede pagar.
  *   PAGOSYA_WEBHOOK_SECRET  el secreto que se define al registrar el webhook en su panel.
+ *   PAGOSYA_BILLING_TOKEN   opcional: la credencial de facturación, para consultar la comisión. No es la de cobrar.
  * Sin PAGOSYA_API_KEY todo esto queda apagado y la app cobra como antes.
  *
  * Documentación: https://www.pagosya.com.bo/developers
@@ -34,13 +35,13 @@ export class ErrorPagosYa extends Error {
   }
 }
 
-async function llamar(ruta: string, cuerpo?: unknown): Promise<Record<string, unknown>> {
+async function llamar(ruta: string, cuerpo?: unknown, clave = CLAVE()): Promise<Record<string, unknown>> {
   const desde = Date.now()
   let res: Response
   try {
     res = await fetch(`${BASE()}/${ruta}`, {
       method: cuerpo === undefined ? 'GET' : 'POST',
-      headers: { Authorization: `Bearer ${CLAVE()}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${clave}`, 'Content-Type': 'application/json' },
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
       // Crear el QR depende del banco: se han visto 11 s. Entre las dos no deben pasar los 40 s que dura la función en Vercel.
       signal: AbortSignal.timeout(cuerpo === undefined ? 6_000 : 25_000),
@@ -114,6 +115,33 @@ export async function consultar(checkoutId: string): Promise<EstadoCobro> {
     monto: r.amount == null ? undefined : Number(r.amount),
     orderId: r.order_id == null ? undefined : String(r.order_id),
   }
+}
+
+const CLAVE_COMISION = () => (process.env.PAGOSYA_BILLING_TOKEN ?? '').trim()
+
+export const comisionConfigurada = () => Boolean(CLAVE_COMISION())
+
+/** Su documentación nombra pocos campos: se deja pasar solo lo que habla de montos, fechas y estados. */
+const SIRVE = /amount|status|allowed|cycle|total|rate|percent|currency|due|period|count|invoices|items|data|(^|_)(start|end|starts|ends|at)$/i
+const NO_SIRVE = /(^|_)id$|url|qr|mail|phone|name|token|key/i
+
+function soloComision(x: unknown, nivel = 0): unknown {
+  if (x === null || typeof x === 'number' || typeof x === 'boolean') return x
+  if (typeof x === 'string') return x.slice(0, 60)
+  if (nivel > 4 || typeof x !== 'object') return undefined
+  if (Array.isArray(x)) return x.slice(0, 5).map((y) => soloComision(y, nivel + 1))
+  return Object.fromEntries(
+    Object.entries(x)
+      .filter(([k]) => SIRVE.test(k) && !NO_SIRVE.test(k))
+      .map(([k, v]) => [k, soloComision(v, nivel + 1)]),
+  )
+}
+
+/** Lo que se le debe a PagosYa y las últimas facturas. Solo pregunta: nunca pide el QR para pagarlas. */
+export async function comision(): Promise<{ resumen: unknown; facturas: unknown }> {
+  const leer = async (que: string) => soloComision(await llamar(`commission-external?resource=${que}`, undefined, CLAVE_COMISION()))
+  const [resumen, facturas] = await Promise.all([leer('summary'), leer('invoices&limit=5')])
+  return { resumen, facturas }
 }
 
 /**

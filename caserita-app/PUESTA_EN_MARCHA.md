@@ -145,7 +145,8 @@ La casera ve su propia cuenta en "Lo publicado hoy y mi cuenta".
 
 En `/cuentas`, abajo, **Conectar con Claude** da un enlace y una clave. En Claude: Personalizar, Conectores, agregar uno propio; se pega el enlace, se elige clave de API con `Authorization: Bearer` y se pega la clave.
 
-- Solo consulta: ventas, pedidos, deudas, lo que está a la venta y los negocios. No puede cambiar nada.
+- Solo consulta: ventas, pedidos, deudas, comisión de PagosYa, lo que está a la venta y los negocios. No puede cambiar nada.
+- La comisión sale de PagosYa si está `PAGOSYA_BILLING_TOKEN` en Vercel: es la **credencial de facturación**, distinta de la de cobrar, y se le pide a PagosYa. Pedirla de solo consulta. Sin ella responde un cálculo aproximado. `/api/salud` dice `"pagosyaComision":true` cuando está puesta.
 - No muestra celulares, correos ni códigos de negocio. Del cliente sale solo el primer nombre.
 - La clave sale de `CASERITA_SECRETO`: si se cambia esa, cambia también y hay que volver a conectarlo.
 
