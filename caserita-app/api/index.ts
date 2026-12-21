@@ -5,7 +5,7 @@ import { CABECERAS_IMAGEN, manejar } from '../server/app.js'
  * Única función de Vercel: recibe todo /api/* (ver vercel.json) y se lo pasa
  * al router de server/app.ts. El cuerpo JSON ya viene parseado por Vercel.
  */
-export const config = { maxDuration: 20 }
+export const config = { maxDuration: 40 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {

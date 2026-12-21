@@ -35,19 +35,21 @@ export class ErrorPagosYa extends Error {
 }
 
 async function llamar(ruta: string, cuerpo?: unknown): Promise<Record<string, unknown>> {
+  const desde = Date.now()
   let res: Response
   try {
     res = await fetch(`${BASE()}/${ruta}`, {
       method: cuerpo === undefined ? 'GET' : 'POST',
       headers: { Authorization: `Bearer ${CLAVE()}`, 'Content-Type': 'application/json' },
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
-      // Crear el QR depende del banco y puede tardar. Entre las dos no deben pasar los 20 s que dura la función en Vercel.
-      signal: AbortSignal.timeout(cuerpo === undefined ? 6_000 : 12_000),
+      // Crear el QR depende del banco: se han visto 11 s. Entre las dos no deben pasar los 40 s que dura la función en Vercel.
+      signal: AbortSignal.timeout(cuerpo === undefined ? 6_000 : 25_000),
     })
   } catch {
     throw new ErrorPagosYa('SIN_RESPUESTA', 0)
   }
   const r = (await res.json().catch(() => null)) as Record<string, unknown> | null
+  if (cuerpo !== undefined) console.log(`[pagosya] el QR tardó ${Date.now() - desde} ms`)
   if (!res.ok || !r || r.success === false) {
     throw new ErrorPagosYa(String(r?.error ?? r?.code ?? 'ERROR').slice(0, 120), res.status)
   }
