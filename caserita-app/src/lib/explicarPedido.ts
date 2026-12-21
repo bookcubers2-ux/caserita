@@ -60,6 +60,6 @@ function segunEstado(r: Reserva): Explicacion {
           detalle: `Paga hasta las ${horaCorta(r.pagarHasta)}. Después, la comida vuelve a la venta.`,
         }
       }
-      return { corto: 'Por recoger', titulo: '¡Reservado!', detalle: 'Muestra tu código al recoger.' }
+      return { corto: 'Por recoger', titulo: r.estadoPago === 'pagado' ? '¡Pagado!' : '¡Reservado!', detalle: 'Muestra tu código al recoger.' }
   }
 }

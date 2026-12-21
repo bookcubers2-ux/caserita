@@ -345,9 +345,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const acciones = useMemo(
     () => ({
-      reservar: (bolsaId: string, metodoPago: MetodoPago, datos: api.DatosReserva) => {
+      reservar: async (bolsaId: string, metodoPago: MetodoPago, datos: api.DatosReserva) => {
         guardarDatosCliente(datos)
-        return hacer(() => api.crearReserva(bolsaId, metodoPago, datos), false)
+        let nueva: ReservaConBolsa
+        try {
+          nueva = await api.crearReserva(bolsaId, metodoPago, datos)
+        } catch (e) {
+          if (e instanceof api.ErrorApi && e.status === 409) await cargarTodo()
+          throw e
+        }
+        // El pedido se muestra apenas existe, para que su QR empiece a crearse ya; lo demás llega por detrás.
+        // Una carga que salió antes de reservar no lo trae: esa ya no se usa.
+        cargas.current.mostrada = cargas.current.empezadas + 1
+        setReservas((antes) => [nueva, ...antes.filter((r) => r.id !== nueva.id)])
+        void cargarTodo()
+        return nueva
       },
       subirComprobante: (id: string, imagen: string) => hacer(() => api.subirComprobante(id, imagen)),
       pagarAlRecoger: (id: string) => hacer(() => api.pagarAlRecoger(id)),
@@ -364,7 +376,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       noVinoPedido: (id: string) => hacer(() => api.noVinoPedido(id)),
       responderRecogio: (id: string, si: boolean) => hacer(() => api.responderRecogio(id, si)),
     }),
-    [hacer],
+    [hacer, cargarTodo],
   )
 
   const reservaPorId = useCallback((id?: string) => reservas.find((r) => r.id === id), [reservas])

@@ -217,7 +217,7 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
 
      </div>
 
-      {pagando && activa && <ModalPagoQr reserva={reserva} onCerrar={() => setPagando(false)} />}
+      {pagando && activa && !pagado && <ModalPagoQr reserva={reserva} onCerrar={() => setPagando(false)} />}
       {calificando && entregada && <Calificar reserva={reserva} onCerrar={() => setCalificando(false)} />}
     </div>
   )

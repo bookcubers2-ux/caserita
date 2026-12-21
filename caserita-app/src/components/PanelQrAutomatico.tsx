@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Download, Loader, RefreshCw, ShieldCheck } from 'lucide-react'
+import { Download, Loader, RefreshCw } from 'lucide-react'
 import type { Cobro, ReservaConBolsa } from '../types'
 import * as api from '../services/api'
 import { INTERVALO_COBRO_MS, TITULAR_QR } from '../services/pago'
+import { horaCorta } from '../lib/horarios'
 import { guardarImagen } from '../lib/imagen'
+import { queLleva } from '../lib/producto'
 import { useStore } from '../store'
-import { Button, GhostButton } from './ui'
+import { Button } from './ui'
 
 /** Después de vencer el QR se sigue mirando un rato, por si el pago entró en el último segundo. */
 const GRACIA_MS = 120_000
@@ -38,7 +40,10 @@ export default function PanelQrAutomatico({
   const recibir = useCallback(
     (c: Cobro) => {
       setCobro(c)
-      if (c.segundos !== undefined) setLimite(Date.now() + c.segundos * 1000)
+      if (c.segundos !== undefined) {
+        setAhora(Date.now())
+        setLimite(Date.now() + c.segundos * 1000)
+      }
       if (c.estado === 'pagado') refrescar()
     },
     [refrescar],
@@ -107,85 +112,55 @@ export default function PanelQrAutomatico({
   }
 
   const listo = cobro?.estado === 'pendiente' && cobro.qr && !vencido
-  const chip = error
-    ? 'Sin QR'
-    : vencido
-      ? 'QR vencido'
-      : cobro?.estado === 'procesando'
-        ? 'Tu banco está confirmando'
-        : listo
-          ? `Vence en ${reloj(restantes)}`
-          : 'Creando tu QR'
+  const procesando = cobro?.estado === 'procesando'
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-3xl border border-border bg-card p-5 shadow-suave">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-widest text-brand">Paga con QR</p>
-            <p className="mt-0.5 truncate text-sm font-bold text-ink">{reserva.bolsa?.vendedor.nombre}</p>
-          </div>
-          <span
-            className={`inline-flex shrink-0 items-center rounded-full px-3 py-1 text-xs font-bold tabular-nums ${
-              listo && restantes > 60 ? 'bg-brand-soft text-brand-dark' : 'bg-ambar-soft text-ambar-ink'
-            }`}
-          >
-            {chip}
-          </span>
-        </div>
+    <div className="mx-auto max-w-md space-y-3">
+      <div className="rounded-3xl border border-border bg-card p-5 text-center shadow-suave">
+        {reserva.bolsa && (
+          <p className="truncate text-sm text-muted-foreground">
+            {queLleva(reserva.cantidad, reserva.bolsa.titulo)} · {reserva.bolsa.vendedor.nombre}
+          </p>
+        )}
+        <p className="text-4xl font-extrabold text-brand">Bs {reserva.total}</p>
 
-        <div
-          className={`mt-4 grid place-items-center rounded-2xl bg-brand-soft p-4 ${error || vencido ? '' : 'min-h-72'}`}
-          aria-live="polite"
-        >
+        <div className={`mt-3 grid place-items-center ${error || (vencido && !creando) ? '' : 'min-h-72'}`} aria-live="polite">
           {error ? (
-            <p className="p-6 text-center text-sm font-semibold text-brand-dark">{error}</p>
+            <p className="p-4 text-base font-bold text-ink">{error}</p>
           ) : listo ? (
-            <img
-              src={cobro.qr}
-              alt={`QR para pagar Bs ${reserva.total} a Caserita`}
-              className="h-auto w-full max-w-[260px] rounded-xl bg-white p-2"
-            />
+            <img src={cobro.qr} alt={`QR para pagar Bs ${reserva.total} a Caserita`} className="h-auto w-full max-w-[280px]" />
           ) : vencido && !creando ? (
-            <div className="p-6 text-center">
-              <p className="text-sm font-bold text-ink">Este QR ya venció</p>
+            <div className="p-4">
+              <p className="text-base font-bold text-ink">Este QR ya venció</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Crea otro para pagar. Si ya pagaste, espera aquí: lo confirmamos solos.
+                Si ya pagaste, espera aquí.{reserva.pagarHasta ? ` Si no, tienes hasta las ${horaCorta(reserva.pagarHasta)}.` : ''}
               </p>
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-2 p-6 text-center">
-              <Loader className="size-8 animate-spin text-brand-dark" aria-hidden />
-              <p className="text-sm font-bold text-ink">
-                {cobro?.estado === 'procesando' ? 'Tu banco está confirmando el pago' : `Creando tu QR de Bs ${reserva.total}`}
-              </p>
+            <div className="flex flex-col items-center gap-3">
+              <Loader className="size-9 animate-spin text-brand" aria-hidden />
+              <p className="text-base font-bold text-ink">{procesando ? 'Tu banco está confirmando el pago' : 'Creando tu QR'}</p>
             </div>
           )}
         </div>
 
         {cobro?.prueba && (
-          <p className="mt-4 rounded-xl bg-ambar-soft p-3 text-sm font-bold text-ambar-ink">
+          <p className="mt-3 rounded-xl bg-ambar-soft p-3 text-sm font-bold text-ambar-ink">
             {api.modoDemo ? 'Demostración: este QR no cobra nada. En unos segundos se marca solo como pagado.' : 'Modo de prueba: este QR no se puede pagar.'}
           </p>
         )}
 
-        <div className="mt-4 flex items-baseline justify-between gap-3">
-          <p className="text-sm text-muted-foreground">{listo ? 'Monto, ya puesto en el QR' : 'Monto'}</p>
-          <p className="text-2xl font-extrabold text-brand">Bs {reserva.total}</p>
-        </div>
-
         {listo && (
           <>
-            <p className="mt-3 text-sm text-muted-foreground">
-              ¿Pagas desde este celular? Guarda el QR, o hazle una captura, y súbelo en la app de tu banco. Tu banco mostrará el nombre de{' '}
-              <b className="text-ink">{TITULAR_QR}</b>, cofundador de Caserita. Si ves otro nombre, no pagues.
-            </p>
+            <p className={`mt-3 text-base font-bold tabular-nums ${restantes > 60 ? 'text-ink' : 'text-ambar-ink'}`}>Vence en {reloj(restantes)}</p>
+            {/* El banco muestra este nombre y no el de Caserita: sin decirlo parece una estafa. */}
+            <p className="mt-1 text-sm text-muted-foreground">A nombre de {TITULAR_QR}</p>
             <Button full className="mt-4" onClick={() => guardar(cobro.qr!)}>
               <Download className="size-5" aria-hidden /> Guardar QR
             </Button>
           </>
         )}
-        {(vencido || error) && cobro?.estado !== 'procesando' && (
+        {(vencido || error) && !procesando && (
           <Button full className="mt-4" onClick={crear} disabled={creando}>
             <RefreshCw className={`size-5 ${creando ? 'animate-spin' : ''}`} aria-hidden />
             {error ? 'Intentar de nuevo' : 'Crear otro QR'}
@@ -193,22 +168,14 @@ export default function PanelQrAutomatico({
         )}
       </div>
 
-      {error && (
-        <GhostButton full onClick={onFallo}>
-          Ver otras formas de pagar
-        </GhostButton>
-      )}
-      {!error && cobro?.estado !== 'procesando' && (
-        <GhostButton full onClick={onEfectivo}>
-          Prefiero pagar en efectivo al recoger
-        </GhostButton>
-      )}
-
-      {!error && (
-        <div className="flex items-center gap-3 rounded-2xl bg-brand-soft p-4">
-          <ShieldCheck className="size-5 shrink-0 text-brand-dark" aria-hidden />
-          <p className="text-sm font-semibold text-brand-dark">No tienes que mandar captura: el banco nos avisa solo.</p>
-        </div>
+      {!procesando && (
+        <button
+          type="button"
+          onClick={error ? onFallo : onEfectivo}
+          className="tap min-h-11 w-full text-sm font-semibold text-muted-foreground underline underline-offset-4"
+        >
+          {error ? 'Ver otras formas de pagar' : 'Pagar en efectivo al recoger'}
+        </button>
       )}
     </div>
   )

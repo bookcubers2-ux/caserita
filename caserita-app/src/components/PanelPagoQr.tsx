@@ -42,10 +42,7 @@ export default function PanelPagoQr({
   const qr = qrDePrecio(reserva.total)
   const porPagar = !pagado && !verificando
   const automatico = qrAutomatico && porPagar && !sinAutomatico
-  const aviso = [
-    reserva.pagarHasta && explicarPedido(reserva).detalle,
-    (automatico || qr) && 'Si pagas y no vienes a recoger, el dinero no se devuelve.',
-  ]
+  const aviso = [reserva.pagarHasta && explicarPedido(reserva).detalle, qr && 'Si pagas y no vienes a recoger, el dinero no se devuelve.']
     .filter(Boolean)
     .join(' ')
 
@@ -96,14 +93,7 @@ export default function PanelPagoQr({
 
   if (porPagar && (automatico || qr) && !celularDe(telefono)) return <PedirCelular />
 
-  if (automatico) {
-    return (
-      <div className="space-y-4">
-        <Nota>{aviso}</Nota>
-        <PanelQrAutomatico reserva={reserva} onFallo={() => setSinAutomatico(true)} onEfectivo={alRecoger} />
-      </div>
-    )
-  }
+  if (automatico) return <PanelQrAutomatico reserva={reserva} onFallo={() => setSinAutomatico(true)} onEfectivo={alRecoger} />
 
   const chip =
     pagado

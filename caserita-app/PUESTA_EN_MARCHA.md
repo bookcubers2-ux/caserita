@@ -38,6 +38,8 @@ Debe responder `"ok": true`. Desde ese momento los botones de Telegram funcionan
 ### 4. QR automático por pedido (PagosYa)
 Con esto, cada pedido crea su propio QR con el monto exacto y el banco confirma el pago solo: sin captura y sin tocar Telegram. La plata va directo a la cuenta del banco.
 
+La API corre en São Paulo (`"regions": ["gru1"]` en `vercel.json`), junto a la base de datos: desde Washington PagosYa tardaba unos 11 segundos en dar el QR y desde ahí tarda unos 2. Cada QR anota cuánto tardó en los registros de Vercel (`[pagosya] el QR tardó … ms`).
+
 1. En [pagosya.com.bo](https://www.pagosya.com.bo/planes): crear la cuenta, activar **Embedded por comisión** (Bs 49,90 una vez y 1 % por venta) y conectar el banco:
    - Está en Checkout Web → Ver planes → pestaña **Comisión** → Checkout Embedded → **Elegir comisión**. En la pestaña Mensualidad, que sale primero, el mismo Embedded cuesta Bs 349 al mes.
    - El banco se conecta en Configuraciones → Integraciones → Banco Económico, opción Persona Natural. Es la misma cuenta bancaria de siempre: no hace falta abrir otra.
