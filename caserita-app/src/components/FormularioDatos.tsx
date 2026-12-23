@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react'
-import * as api from '../services/api'
 import { fechaEscrita, fechaIso } from '../lib/fecha'
 import { useStore } from '../store'
 import type { DatosPersona } from '../types'
@@ -35,26 +34,26 @@ function Campo({ id, etiqueta, opcional, ...rest }: InputHTMLAttributes<HTMLInpu
  * Los datos de la persona. Sale al entrar por primera vez, sea con Google o con su correo, y es el
  * mismo formulario de «Mis datos». Con Google el nombre ya viene escrito, pero manda lo que ponga aquí.
  *
- * `clave`: pide también una contraseña. 'opcional' para quien entró con Google, 'obligatoria' al
- * crear una cuenta con correo. `guardar` reemplaza lo que pasa al enviar (por ejemplo, crear la cuenta).
+ * `clave`: pide también una contraseña, solo al crear una cuenta con correo. Quien entra con Google
+ * no la necesita; si quiere una, la pone en Perfil. `guardar` reemplaza lo que pasa al enviar (por ejemplo, crear la cuenta).
  */
 export default function FormularioDatos({
   inicio,
-  clave: pideClave,
+  clave: pideClave = false,
   boton,
   correo,
   guardar,
   onListo,
 }: {
   inicio: DatosPersona
-  clave?: 'opcional' | 'obligatoria'
+  clave?: boolean
   boton: string
   /** El correo de la cuenta, para que el celular guarde la contraseña junto a él. */
   correo?: string
   guardar?: (datos: DatosPersona, clave: string) => Promise<void>
   onListo: () => void
 }) {
-  const { guardarPersona, refrescar } = useStore()
+  const { guardarPersona } = useStore()
   const [nombres, setNombres] = useState(inicio.nombres)
   const [apellidos, setApellidos] = useState(inicio.apellidos)
   const [nacimiento, setNacimiento] = useState(() => fechaEscrita(inicio.nacimiento))
@@ -75,19 +74,13 @@ export default function FormularioDatos({
     if (apellidos.trim().length < 2) return falta('Escribe tu apellido.', 'datos-apellido')
     const fecha = fechaIso(nacimiento)
     if (fecha === null) return falta('Revisa tu fecha: día, mes y año. Por ejemplo, 05/08/1998.', 'datos-nacimiento')
-    if ((pideClave === 'obligatoria' || clave) && clave.length < 8) return falta('Tu contraseña necesita al menos 8 letras o números.', 'datos-clave')
+    if (pideClave && clave.length < 8) return falta('Tu contraseña necesita al menos 8 letras o números.', 'datos-clave')
     const datos = { nombres: nombres.trim(), apellidos: apellidos.trim(), nacimiento: fecha, telefono: telefono.trim() }
     setError('')
     setEnviando(true)
     try {
       if (guardar) await guardar(datos, clave)
-      else {
-        await guardarPersona(datos)
-        if (clave) {
-          await api.cambiarClave('', clave)
-          await refrescar()
-        }
-      }
+      else await guardarPersona(datos)
       return onListo()
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : 'No pudimos guardar tus datos. Inténtalo de nuevo.')
@@ -114,9 +107,7 @@ export default function FormularioDatos({
       {pideClave && (
         <div>
           {correo && <input type="email" name="email" autoComplete="username" value={correo} readOnly hidden />}
-          <Rotulo htmlFor="datos-clave" opcional={pideClave === 'opcional'}>
-            Contraseña
-          </Rotulo>
+          <Rotulo htmlFor="datos-clave">Contraseña</Rotulo>
           <CasilleroClave
             id="datos-clave"
             etiqueta="Contraseña, de 8 o más"

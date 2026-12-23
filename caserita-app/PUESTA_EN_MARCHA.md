@@ -137,7 +137,7 @@ La casera ve su propia cuenta en "Lo publicado hoy y mi cuenta".
 - Entran con Google o con correo y contraseña, solo cuando van a pedir. Mirar no pide cuenta.
 - La primera vez, la app le pide sus datos: nombre y apellido; fecha de nacimiento y celular son opcionales. Con Google el nombre ya viene escrito y se puede cambiar. Después se editan en Perfil, «Mis datos».
 - Al crearse la cuenta le llega un correo de bienvenida, una sola vez (`bienvenida` en `server/correo.ts`). Como mucho 5 por conexión cada 15 minutos.
-- Quien entró con Google puede ponerle una contraseña a su cuenta, ahí mismo o en Perfil, «Crear contraseña», y entrar de las dos formas. Solo si Google confirmó ese correo.
+- Quien entró con Google no necesita contraseña. Si quiere una, la pone en Perfil, «Crear contraseña», y entra de las dos formas. Solo si Google confirmó ese correo.
 - Quien olvidó su contraseña la recupera por correo (punto 6).
 - En Perfil, **Borrar mi cuenta** (o **Borrar mis datos**, si pidió sin cuenta) borra su nombre, su celular, su fecha de nacimiento, su correo y su cuenta, y apaga sus avisos. Sus pedidos quedan, sin sus datos ni su nota, para las cuentas con los negocios. No deja borrar si tiene un pedido por recoger o si se le debe una devolución.
 

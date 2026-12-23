@@ -150,7 +150,7 @@ function ConCorreo({ onListo, onVolver }: { onListo: (abierta: api.CuentaAbierta
         {cabecera}
         <FormularioDatos
           inicio={{ nombres: guardados.nombre, apellidos: '', nacimiento: '', telefono: guardados.telefono }}
-          clave="obligatoria"
+          clave
           correo={correo.trim()}
           boton="Crear cuenta"
           guardar={async (datos, nueva) => onListo(await entrarConCorreo({ correo, clave: nueva, datos }))}
@@ -336,13 +336,11 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo
   )
 }
 
-/** La primera vez que entra: revisa su nombre, agrega lo que quiera y, si entró con Google, puede poner una contraseña. */
+/** La primera vez que entra: crea su perfil. Con Google no se pide contraseña. */
 export function CompletarDatos({ abierta, onListo }: { abierta: api.CuentaAbierta; onListo: () => void }) {
   return (
     <FormularioDatos
       inicio={{ ...abierta, telefono: abierta.telefono || datosCliente().telefono }}
-      clave={abierta.contrasena === 'puede' ? 'opcional' : undefined}
-      correo={abierta.correo}
       boton="Guardar y continuar"
       onListo={onListo}
     />
@@ -353,7 +351,7 @@ export function CompletarDatos({ abierta, onListo }: { abierta: api.CuentaAbiert
 export default function HojaIngreso({ onCerrar }: { onCerrar: () => void }) {
   const [abierta, setAbierta] = useState<api.CuentaAbierta | null>(null)
   return (
-    <Hoja titulo={abierta ? 'Tus datos' : 'Inicia sesión'} onCerrar={onCerrar}>
+    <Hoja titulo={abierta ? 'Crea tu perfil' : 'Inicia sesión'} onCerrar={onCerrar}>
       {(cerrar) => (abierta ? <CompletarDatos abierta={abierta} onListo={cerrar} /> : <Ingreso onListo={(a) => (a.completo ? cerrar() : setAbierta(a))} />)}
     </Hoja>
   )

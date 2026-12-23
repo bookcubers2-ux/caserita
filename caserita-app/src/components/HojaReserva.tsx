@@ -81,7 +81,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
 
   if (porCompletar) {
     return (
-      <Hoja titulo="Tus datos" onCerrar={onCerrar}>
+      <Hoja titulo="Crea tu perfil" onCerrar={onCerrar}>
         <CompletarDatos abierta={porCompletar} onListo={seguir} />
       </Hoja>
     )
