@@ -78,6 +78,8 @@ Las caseras publican a un precio fijo, de Bs 8 a Bs 20, y cada precio tiene su Q
 ### 6. Correo para «¿Olvidaste tu contraseña?» (Resend, gratis)
 Sin esto, «¿Olvidaste tu contraseña?» abre el WhatsApp de Caserita y el equipo da una contraseña provisoria desde `/cuentas`.
 
+Encendido el 23 de diciembre de 2026: el dominio está confirmado en Resend y la clave está en Vercel. Estos fueron los pasos:
+
 - Crear la cuenta en resend.com y agregar el dominio `caserita.shop`.
 - Resend muestra unos registros DNS. Se agregan en Porkbun, donde está el dominio. Cuando Resend dice **Verified**, ya puede mandar correos desde `avisos@caserita.shop`.
 - Crear una API key con permiso **solo de envío** y ponerla en Vercel como `RESEND_API_KEY`. Redesplegar.
