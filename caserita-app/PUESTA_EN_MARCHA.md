@@ -155,6 +155,13 @@ En `/cuentas`, abajo, **Conectar con Claude** da un enlace y una clave. En Claud
 - No muestra celulares, correos ni códigos de negocio. Del cliente sale solo el primer nombre.
 - La clave sale de `CASERITA_SECRETO`: si se cambia esa, cambia también y hay que volver a conectarlo.
 
+## Quién la cuida (sin tu computadora)
+
+- **Cada 10 minutos**, GitHub llama a `/api/vigilar` (`.github/workflows/vigilar.yml`). La app suelta lo que nadie pagó, manda los recordatorios y busca problemas: pagos sin anotar, pedidos trabados, más ventas que comida, devoluciones atrasadas, la base casi llena. Si hay algo, avisa por Telegram. Si la app no contesta, GitHub manda un correo.
+- **Cada error en un celular** llega solo (`/api/fallas`), sin datos de la persona, y se borra a los 14 días.
+- **Una vez al día**, un agente de Claude en la nube usa la herramienta `ver_salud` del conector. Si hay un error, busca la causa y deja el arreglo en una rama aparte: nunca publica solo.
+- GitHub apaga los trabajos programados de un repositorio público tras 60 días sin cambios: se prenden otra vez en la pestaña Actions.
+
 ## Cómo correrlo en la computadora
 
 ```bash

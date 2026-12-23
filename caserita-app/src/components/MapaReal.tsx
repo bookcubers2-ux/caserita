@@ -144,7 +144,6 @@ export default function MapaReal({ bolsas, negocioId, onNegocio, className = 'h-
   const { mostrarToast } = useStore()
   const caja = useRef<HTMLDivElement>(null)
   const [mapa, setMapa] = useState<Motor | null>(null)
-  const [listo, setListo] = useState(false)
   const [sinMapa, setSinMapa] = useState(false)
   /** Sube cuando cambia el acercamiento: ahí hay que volver a ver qué pines se pisan. */
   const [vista, setVista] = useState(0)
@@ -183,26 +182,23 @@ export default function MapaReal({ bolsas, negocioId, onNegocio, className = 'h-
     let respaldo = false
     m.once('load', () => {
       dibujado = true
-      setListo(true)
     })
     m.on('error', (e) => {
       console.warn('[mapa]', e.error?.message)
       if (dibujado || respaldo) return
       respaldo = true
       m.setStyle(ESTILO_RESPALDO)
-      setListo(true)
     })
     m.on('zoomend', () => setVista((v) => v + 1))
     setMapa(m)
     return () => {
       m.remove()
       setMapa(null)
-      setListo(false)
       encuadrado.current = false
     }
   }, [])
 
-  const margen = useMemo(() => ({ top: 84, bottom: abajo + 36, left: 60, right: 60 }), [abajo])
+  const margen = useMemo(() => ({ top: 132, bottom: abajo + 36, left: 60, right: 60 }), [abajo])
 
   // Al abrir: con ubicación, el vecino y lo que tiene más cerca; sin ella, todos los negocios.
   // Después respeta lo que la persona mueva.
@@ -269,7 +265,8 @@ export default function MapaReal({ bolsas, negocioId, onNegocio, className = 'h-
       role="region"
       aria-label="Mapa de Santa Cruz con los negocios que hoy tienen comida"
     >
-      <div ref={caja} className={`mapa-caserita size-full transition-opacity duration-300 ${listo ? '' : 'opacity-0'}`} />
+      {/* Sin esperar a las calles: con mala señal, los precios se ven y se tocan desde el primer momento. */}
+      <div ref={caja} className="mapa-caserita size-full" />
       {sinMapa && <p className="absolute inset-x-6 top-1/3 text-center text-base font-semibold text-muted-foreground">Tu celular no puede mostrar el mapa.</p>}
 
       {mapa &&

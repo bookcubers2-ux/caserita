@@ -62,7 +62,7 @@ export default function MarcoVecino() {
           <button
             type="button"
             onClick={abrirSelector}
-            className="tap flex h-11 max-w-xs items-center gap-1.5 rounded-full border border-border bg-background px-4 text-sm font-semibold text-ink hover:bg-surface"
+            className="tap flex h-11 min-w-0 max-w-xs items-center gap-1.5 rounded-full border border-border bg-background px-4 text-sm font-semibold text-ink hover:bg-surface"
           >
             <MapPin className="size-4 shrink-0 text-ubicacion" aria-hidden />
             <span className="truncate">{lugar ? lugar.nombre : 'Elige dónde recoger'}</span>
@@ -93,7 +93,7 @@ export default function MarcoVecino() {
               <button
                 type="button"
                 onClick={() => setIngresando(true)}
-                className="tap ml-2 flex h-11 items-center rounded-full bg-brand px-5 text-sm font-bold text-primary-foreground hover:bg-brand-dark"
+                className="tap ml-2 flex h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-brand px-5 text-sm font-bold text-primary-foreground hover:bg-brand-dark"
               >
                 Iniciar sesión
               </button>

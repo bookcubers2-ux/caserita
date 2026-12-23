@@ -1,0 +1,30 @@
+# Revisa Caserita cada 10 minutos, aunque nadie la esté usando y con la computadora apagada.
+# Corre en los servidores de GitHub. La revisión la hace la propia app: suelta lo que nadie pagó,
+# manda los recordatorios y, si encuentra algo mal, avisa al equipo por Telegram.
+# Si la app no contesta, este trabajo falla y GitHub manda un correo al dueño del repositorio.
+name: Vigilar Caserita
+
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: vigilar
+  cancel-in-progress: true
+
+jobs:
+  vigilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: La app contesta y se revisa sola
+        run: |
+          curl --fail --silent --show-error --max-time 40 --retry 4 --retry-delay 15 --retry-all-errors \
+            "https://www.caserita.shop/api/vigilar"
+      - name: La página abre
+        run: |
+          curl --fail --silent --show-error --max-time 20 --retry 4 --retry-delay 15 --retry-all-errors \
+            --output /dev/null "https://www.caserita.shop/"

@@ -183,6 +183,12 @@
                 <meta-data
                     android:name="android.support.customtabs.trusted.SMALL_ICON"
                     android:resource="@drawable/ic_notification_icon" />
+
+                <!-- Los avisos bajan arriba de la pantalla y suenan, como un mensaje. Va desde la primera
+                     versión: Android no deja subirle la importancia a un canal que ya existe. -->
+                <meta-data
+                    android:name="androidx.browser.trusted.USE_HIGH_PRI_NOTIFICATIONS"
+                    android:value="true" />
             
 
             <intent-filter>
