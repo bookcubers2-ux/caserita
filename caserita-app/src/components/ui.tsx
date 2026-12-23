@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
 import { Link, type LinkProps } from 'react-router-dom'
-import { ArrowLeft, Leaf, Star } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, Star } from 'lucide-react'
 import { descuento } from '../data/precios'
 import { useVolver } from '../lib/navegar'
 import { confianza } from '../lib/producto'
 import type { Vendedor } from '../types'
+import { TARJETA } from './estilos'
 
 /** Un enlace a otra pantalla de la app, con el paso animado. */
 export function Enlace(props: LinkProps) {
@@ -114,14 +115,14 @@ export function Cabecera({ titulo, volverA, children }: { titulo: string; volver
  */
 export function Confianza({ vendedor, corto = false }: { vendedor: Pick<Vendedor, 'rating' | 'opiniones' | 'entregados'>; corto?: boolean }) {
   if (!vendedor.rating) {
-    return corto ? null : <span className="whitespace-nowrap text-xs font-semibold text-muted-foreground">{confianza(vendedor)}</span>
+    return corto ? null : <span className="whitespace-nowrap text-sm text-muted-foreground">{confianza(vendedor)}</span>
   }
   return (
-    <span className={`inline-flex items-center gap-1 text-xs font-bold text-ink ${corto ? 'whitespace-nowrap' : 'flex-wrap'}`}>
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap font-bold text-ink ${corto ? 'text-xs' : 'text-sm'}`}>
       <Star className="size-3.5 fill-ambar text-ambar" aria-hidden />
       {vendedor.rating.toLocaleString('es-BO', { minimumFractionDigits: 1 })}
       <span className="sr-only"> de 5 estrellas</span>
-      {!corto && <span className="font-semibold text-muted-foreground">· {confianza(vendedor)}</span>}
+      {!corto && <span className="font-normal text-muted-foreground">· {confianza(vendedor)}</span>}
     </span>
   )
 }
@@ -149,20 +150,37 @@ export function Nota({ children, className = '' }: { children: ReactNode; classN
   return <p className={`rounded-2xl bg-ambar-soft p-4 text-sm font-semibold text-ambar-ink ${className}`}>{children}</p>
 }
 
-export function EcoBadge({ texto }: { texto: string }) {
+/** El contenido de una fila de lista. La raya empieza en el texto, no en el borde, y la última no lleva. */
+export function Fila({ icono, valor, flecha = true, children }: { icono: ReactNode; valor?: ReactNode; flecha?: boolean; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl bg-brand-soft p-4">
-      <Leaf className="size-5 shrink-0 text-brand-dark" aria-hidden />
-      <p className="text-sm font-semibold text-brand-dark">{texto}</p>
-    </div>
+    <>
+      <span className="shrink-0 text-ink [&_svg]:size-[1.375rem] [&_svg]:stroke-[1.75]">{icono}</span>
+      <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-border py-2.5 pr-4 group-last:border-b-0">
+        <span className="min-w-0 flex-1">{children}</span>
+        {valor && <span className="max-w-[45%] shrink-0 truncate text-sm font-normal text-muted-foreground">{valor}</span>}
+        {flecha && <ChevronRight className="size-5 shrink-0 text-muted-foreground/60" aria-hidden />}
+      </span>
+    </>
   )
 }
 
-export function CodigoBox({ codigo }: { codigo: string }) {
+/** Preguntas o reglas que se abren de a una: a la vista solo queda el título. */
+export function Desplegables({ puntos }: { puntos: readonly (readonly string[])[] }) {
   return (
-    <div className="rounded-3xl border-2 border-dashed border-brand/40 bg-brand-soft p-6 text-center">
-      <p className="text-xs font-bold uppercase tracking-widest text-brand-dark">Tu código para recoger</p>
-      <p className="mt-2 font-mono text-5xl font-extrabold tracking-[0.2em] text-brand-dark">{codigo}</p>
+    <div className={`divide-y divide-border ${TARJETA}`}>
+      {puntos.map(([que, ...textos]) => (
+        <details key={que} className="group">
+          <summary className="tap flex min-h-14 cursor-pointer list-none items-center gap-3 px-5 py-3 text-base font-semibold text-ink hover:bg-surface [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0 flex-1">{que}</span>
+            <ChevronDown className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+          </summary>
+          <div className="space-y-2 px-5 pb-5 text-base text-muted-foreground">
+            {textos.map((t) => (
+              <p key={t}>{t}</p>
+            ))}
+          </div>
+        </details>
+      ))}
     </div>
   )
 }
@@ -185,12 +203,12 @@ export function Casillero({
   )
 }
 
-/** Lo que se ve cuando no hay nada que mostrar. */
+/** Lo que se ve cuando no hay nada que mostrar: sin tarjeta, al centro y con aire. */
 export function Vacio({ icono, titulo, children }: { icono?: ReactNode; titulo: string; children?: ReactNode }) {
   return (
-    <div className="mx-auto max-w-md rounded-3xl border border-border bg-card p-8 text-center shadow-suave">
-      {icono && <span className="mx-auto mb-4 grid size-16 place-items-center rounded-3xl bg-brand-soft text-brand-dark">{icono}</span>}
-      <p className="text-lg font-extrabold text-ink">{titulo}</p>
+    <div className="mx-auto max-w-sm px-4 py-12 text-center">
+      {icono && <span className="mx-auto mb-5 grid size-24 place-items-center rounded-full bg-brand-soft text-brand-dark [&_svg]:h-10 [&_svg]:w-auto [&_svg]:stroke-[1.75]">{icono}</span>}
+      <p className="text-xl font-extrabold text-ink">{titulo}</p>
       {children}
     </div>
   )

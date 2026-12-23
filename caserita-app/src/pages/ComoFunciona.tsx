@@ -1,7 +1,8 @@
 import { HandCoins, Search, ShoppingBag, Smartphone } from 'lucide-react'
 import { MAX_POR_PEDIDO } from '../data/precios'
 import { useTitulo } from '../lib/useTitulo'
-import { Cabecera, LinkButton } from '../components/ui'
+import { TARJETA } from '../components/estilos'
+import { Cabecera, Desplegables, LinkButton } from '../components/ui'
 
 const PASOS = [
   { Icono: Search, titulo: 'Elige', texto: 'Ves qué es, cuánto cuesta y hasta qué hora se recoge.' },
@@ -25,39 +26,32 @@ export default function ComoFunciona() {
     <div className="pagina max-w-2xl space-y-6 pb-10 pt-3">
       <Cabecera titulo="Cómo funciona" volverA="/" />
 
-      <ol className="space-y-3">
+      <ol className={`divide-y divide-border ${TARJETA}`}>
         {PASOS.map(({ Icono, titulo, texto }, i) => (
-          <li key={titulo} className="flex items-start gap-4 rounded-3xl border border-border bg-card p-5 shadow-suave">
-            <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand-dark">
-              <Icono className="size-6" aria-hidden />
+          <li key={titulo} className="flex items-center gap-4 px-5 py-4">
+            <span className="grid size-12 shrink-0 place-items-center rounded-full bg-brand-soft text-brand-dark">
+              <Icono className="size-6" strokeWidth={1.75} aria-hidden />
             </span>
             <div>
-              <h2 className="text-lg font-extrabold text-ink">
+              <h2 className="text-base font-bold text-ink">
                 {i + 1}. {titulo}
               </h2>
-              <p className="mt-0.5 text-base text-muted-foreground">{texto}</p>
+              <p className="text-sm text-muted-foreground">{texto}</p>
             </div>
           </li>
         ))}
       </ol>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-extrabold text-ink">Preguntas de siempre</h2>
-        <dl className="divide-y divide-border rounded-3xl border border-border bg-card px-5 shadow-suave">
-          {PREGUNTAS.map(([pregunta, respuesta]) => (
-            <div key={pregunta} className="py-4">
-              <dt className="text-base font-bold text-ink">{pregunta}</dt>
-              <dd className="mt-0.5 text-sm text-muted-foreground">{respuesta}</dd>
-            </div>
-          ))}
-        </dl>
+        <h2 className="text-lg font-extrabold text-ink">Preguntas</h2>
+        <Desplegables puntos={PREGUNTAS} />
       </section>
 
       <div className="space-y-3">
         <LinkButton to="/" variant="brand">
           Ver qué hay hoy
         </LinkButton>
-        <LinkButton to="/reglas">Leer las reglas completas</LinkButton>
+        <LinkButton to="/reglas">Reglas</LinkButton>
       </div>
     </div>
   )

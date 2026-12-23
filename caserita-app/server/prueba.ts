@@ -1549,7 +1549,8 @@ const todo29 = (
   .map((x) => x.texto)
   .join('\n')
 const codigos29 = ((await api('GET', '/admin/caseras', undefined, admin)).cuerpo as Casera[]).map((c) => c.codigo)
-espera(!/(?<!\d)[67]\d{7}(?!\d)/.test(todo29) && !todo29.includes('591'), 'nunca sale un celular')
+// Con o sin el 591 adelante. El 591 suelto no cuenta: puede ser parte de un código de pedido, como 2591.
+espera(!/(?<!\d)(?:591[\s-]?)?[67]\d{7}(?!\d)/.test(todo29), 'nunca sale un celular')
 espera(codigos29.length > 9 && codigos29.every((c) => !todo29.includes(c)) && !todo29.includes('@') && !todo29.includes(conexion29.clave), 'ni un código de negocio, ni un correo, ni la clave')
 
 globalThis.fetch = fetchSinBuzon

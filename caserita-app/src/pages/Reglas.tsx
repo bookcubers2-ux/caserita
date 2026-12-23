@@ -1,10 +1,11 @@
-import { MessageCircle } from 'lucide-react'
+import { MessageCircle, ShieldCheck } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { COMISION_PCT, MAX_POR_PEDIDO } from '../data/precios'
 import { enlaceWhatsApp } from '../lib/celular'
 import { MINUTOS_PARA_PAGAR } from '../lib/horarios'
 import { useTitulo } from '../lib/useTitulo'
-import { Cabecera, Enlace, EnlaceExterno } from '../components/ui'
+import { FILA, TARJETA } from '../components/estilos'
+import { Cabecera, Desplegables, Enlace, EnlaceExterno, Fila } from '../components/ui'
 
 type Regla = [que: string, texto: string]
 
@@ -38,14 +39,7 @@ function Lista({ titulo, reglas }: { titulo: string; reglas: Regla[] }) {
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-extrabold text-ink">{titulo}</h2>
-      <dl className="divide-y divide-border rounded-3xl border border-border bg-card px-5 shadow-suave">
-        {reglas.map(([que, texto]) => (
-          <div key={que} className="py-4">
-            <dt className="text-base font-bold text-ink">{que}</dt>
-            <dd className="mt-0.5 text-sm text-muted-foreground">{texto}</dd>
-          </div>
-        ))}
-      </dl>
+      <Desplegables puntos={reglas} />
     </section>
   )
 }
@@ -67,14 +61,16 @@ export default function Reglas({ para = 'vecino' }: { para?: 'vecino' | 'negocio
         <>
           <Lista titulo="Si compras" reglas={SI_COMPRAS} />
           <Lista titulo="Tus datos" reglas={TUS_DATOS} />
-          <Enlace to="/privacidad" className="block text-sm font-semibold text-brand-dark underline underline-offset-2">
-            Todo sobre tus datos y cómo pedir que los borremos
-          </Enlace>
+          <section className={TARJETA}>
+            <Enlace to="/privacidad" className={FILA}>
+              <Fila icono={<ShieldCheck aria-hidden />}>Privacidad</Fila>
+            </Enlace>
+          </section>
         </>
       )}
       {WHATSAPP_CASERITA && (
         <EnlaceExterno href={enlaceWhatsApp(WHATSAPP_CASERITA, negocio ? 'Hola, tengo una duda sobre vender en Caserita.' : 'Hola, tengo un problema con mi pedido de Caserita.')}>
-          <MessageCircle className="size-5" aria-hidden /> {negocio ? '¿Dudas? Escríbenos por WhatsApp' : '¿Algo salió mal? Escríbenos por WhatsApp'}
+          <MessageCircle className="size-5" aria-hidden /> Ayuda por WhatsApp
         </EnlaceExterno>
       )}
     </div>

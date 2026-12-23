@@ -27,18 +27,16 @@ export function cuandoRecoge(b: Producto, ahora = Date.now()): string {
   return texto.charAt(0).toUpperCase() + texto.slice(1)
 }
 
-/** Cuando falta menos de una hora para que cierre: "Hasta las 15:30 · faltan 40 min". */
+/** Cuando falta menos de una hora para que cierre: "Termina en 40 min". */
 export function apuro(b: Producto, ahora = Date.now()): string | null {
   const minutos = minutosParaCerrar(b.cierraEn, ahora)
-  return minutos > 0 && minutos < 60 && yaAbrio(b, ahora) ? `Hasta las ${b.recojoFin} · ${minutos === 1 ? 'falta 1 min' : `faltan ${minutos} min`}` : null
+  return minutos > 0 && minutos < 60 && yaAbrio(b, ahora) ? `Termina en ${minutos} min` : null
 }
 
 /** Por qué confiar en este negocio, con lo que de verdad se sabe de él. */
 export function confianza(v: Pick<Vendedor, 'rating' | 'opiniones' | 'entregados'>): string {
-  const entregas = v.entregados ? plural(v.entregados, 'pedido entregado', 'pedidos entregados') : ''
-  if (!v.rating) return entregas || 'Nuevo en Caserita'
-  const opiniones = v.opiniones ? plural(v.opiniones, 'opinión', 'opiniones') : ''
-  return [opiniones, entregas].filter(Boolean).join(' · ')
+  if (v.rating && v.opiniones) return plural(v.opiniones, 'opinión', 'opiniones')
+  return v.entregados ? plural(v.entregados, 'pedido entregado', 'pedidos entregados') : 'Nuevo en Caserita'
 }
 
 /** Lo que lleva un pedido: "3 × Bolsa de pan". */

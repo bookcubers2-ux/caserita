@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { Banknote, Minus, Phone, Plus, QrCode, UserRound } from 'lucide-react'
 import type { BolsaConVendedor, MetodoPago } from '../types'
@@ -7,7 +8,7 @@ import { celularDe } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
 import { vibrar } from '../lib/compartir'
 import { alcanzaParaQr } from '../lib/horarios'
-import { textoRecojo } from '../lib/producto'
+import { cuandoRecoge } from '../lib/producto'
 import { ErrorApi } from '../services/api'
 import type { CuentaAbierta } from '../services/api'
 import { hayQrPara } from '../services/pago'
@@ -15,9 +16,12 @@ import { useStore } from '../store'
 import Foto from './Foto'
 import Hoja from './Hoja'
 import { CompletarDatos, Ingreso } from './Ingreso'
-import { Button, Casillero } from './ui'
+import { FILA, TARJETA } from './estilos'
+import { Button, Casillero, Fila } from './ui'
 
 const OPCION = 'tap flex min-h-14 items-center rounded-2xl border-2 px-4 py-3 text-left transition-colors'
+
+const datosCompletos = (d: { nombre: string; telefono: string }) => Boolean(d.nombre.trim() && celularDe(d.telefono))
 
 /** Quien eligió seguir sin cuenta no vuelve a ver la pregunta hasta que abra la app otra vez. */
 let sigueSinCuenta = false
@@ -37,6 +41,8 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
   const [telefono, setTelefono] = useState(guardados.telefono)
   const [pedidas, setPedidas] = useState(1)
   const [elegido, setElegido] = useState<MetodoPago>('qr')
+  // Con su nombre y su celular guardados no se le vuelve a preguntar: se ven en una fila y se cambian si quiere.
+  const [editando, setEditando] = useState(() => !datosCompletos(guardados))
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
 
@@ -50,7 +56,10 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
   const metodo: MetodoPago = hayQr ? elegido : 'efectivo'
 
   const falta = (aviso: string, casillero: string) => {
-    setError(aviso)
+    flushSync(() => {
+      setError(aviso)
+      setEditando(true)
+    })
     document.getElementById(casillero)?.focus()
   }
 
@@ -75,6 +84,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
     const d = datosCliente()
     setNombre(d.nombre)
     setTelefono(d.telefono)
+    setEditando(!datosCompletos(d))
     setPorCompletar(null)
     setIngresando(false)
   }
@@ -130,7 +140,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
           <div className="min-w-0">
             <p className="line-clamp-2 text-base font-bold leading-snug text-ink">{bolsa.titulo}</p>
             <p className="truncate text-sm text-muted-foreground">{bolsa.vendedor.nombre}</p>
-            <p className="text-sm font-semibold text-ink">{textoRecojo(bolsa)}</p>
+            <p className="text-sm font-medium text-ink">{cuandoRecoge(bolsa)}</p>
           </div>
         </div>
 
@@ -195,6 +205,15 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
         )}
         {!hayQr && <p className="text-sm text-muted-foreground">Se paga en efectivo al recoger.</p>}
 
+        {!editando && (
+          <button type="button" onClick={() => setEditando(true)} className={`${FILA} ${TARJETA} !shadow-none`}>
+            <Fila icono={<UserRound aria-hidden />} valor={<b className="font-bold text-brand-dark">Cambiar</b>} flecha={false}>
+              {nombre}
+              <span className="block text-sm font-normal text-muted-foreground">{telefono}</span>
+            </Fila>
+          </button>
+        )}
+        {editando && (
         <section className="space-y-2">
           <h3 className="text-base font-bold text-ink">Tus datos</h3>
           <Casillero
@@ -219,6 +238,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
             enterKeyHint="done"
           />
         </section>
+        )}
       </div>
     </Hoja>
   )

@@ -5,12 +5,13 @@ import { enlaceWhatsApp } from '../lib/celular'
 import { bs } from '../lib/texto'
 import { useTitulo } from '../lib/useTitulo'
 import { useStore } from '../store'
-import { EnlaceExterno, LinkButton } from '../components/ui'
+import { TARJETA } from '../components/estilos'
+import { Desplegables, EnlaceExterno, LinkButton } from '../components/ui'
 
 const PASOS = [
-  { Icono: Camera, titulo: 'Publicas en un minuto', texto: 'Le sacas una foto, pones el precio de hoy, cuántos te quedan y hasta qué hora se recoge.' },
-  { Icono: BellRing, titulo: 'Te llega el pedido', texto: 'Suena en tu celular aunque tengas la app cerrada. En tu panel ves el nombre del cliente y un código de cuatro números.' },
-  { Icono: HandCoins, titulo: 'Entregas y cobras', texto: 'El cliente pasa por tu local, te dice su código y se lleva su comida.' },
+  { Icono: Camera, titulo: 'Publicas en un minuto', texto: 'Foto, precio, cuántos te quedan y hasta qué hora.' },
+  { Icono: BellRing, titulo: 'Te llega el pedido', texto: 'Suena en tu celular, aunque tengas la app cerrada.' },
+  { Icono: HandCoins, titulo: 'Entregas y cobras', texto: 'El cliente pasa por tu local y te dice su código.' },
 ]
 
 const PARA_QUIEN = ['Panaderías y pastelerías', 'Restaurantes y buffets', 'Cafeterías', 'Pollerías y rotiserías', 'Pensiones', 'Puestos y carritos']
@@ -27,7 +28,7 @@ export default function Negocios() {
 
   const escribir = WHATSAPP_CASERITA && (
     <EnlaceExterno href={enlaceWhatsApp(WHATSAPP_CASERITA, 'Hola, tengo un negocio de comida y quiero vender en Caserita.')} variant="brand">
-      <MessageCircle className="size-5" aria-hidden /> Quiero vender: escribir por WhatsApp
+      <MessageCircle className="size-5" aria-hidden /> Quiero vender
     </EnlaceExterno>
   )
 
@@ -36,26 +37,28 @@ export default function Negocios() {
       <section className="space-y-4">
         <h1 className="text-3xl font-extrabold leading-tight text-ink lg:text-4xl">Lo que hoy no vendiste, véndelo antes de cerrar</h1>
         <p className="text-lg text-muted-foreground">
-          Publicas la comida del día que te sobró en buen estado. Los clientes de tu zona la reservan con descuento y la recogen en tu local.
+          La comida de hoy, con descuento. La reservan en la app y la recogen en tu local.
         </p>
         <div className="space-y-3 sm:max-w-md">
           {escribir}
-          <LinkButton to="/vendedor">{sesion ? `Ir a mi negocio: ${sesion.vendedor.nombre}` : 'Ya tengo mi código: entrar'}</LinkButton>
+          <LinkButton to="/vendedor">{sesion ? `Ir a mi negocio: ${sesion.vendedor.nombre}` : 'Ya tengo mi código'}</LinkButton>
         </div>
       </section>
 
       <section className="space-y-3">
         <h2 className="text-xl font-extrabold text-ink">Cómo funciona</h2>
-        <ol className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <ol className={`divide-y divide-border ${TARJETA}`}>
           {PASOS.map(({ Icono, titulo, texto }, i) => (
-            <li key={titulo} className="rounded-3xl border border-border bg-card p-5 shadow-suave">
-              <span className="grid size-12 place-items-center rounded-2xl bg-brand-soft text-brand-dark">
-                <Icono className="size-6" aria-hidden />
+            <li key={titulo} className="flex items-center gap-4 px-5 py-4">
+              <span className="grid size-12 shrink-0 place-items-center rounded-full bg-brand-soft text-brand-dark">
+                <Icono className="size-6" strokeWidth={1.75} aria-hidden />
               </span>
-              <h3 className="mt-3 text-base font-extrabold text-ink">
-                {i + 1}. {titulo}
-              </h3>
-              <p className="mt-1 text-sm text-muted-foreground">{texto}</p>
+              <div>
+                <h3 className="text-base font-bold text-ink">
+                  {i + 1}. {titulo}
+                </h3>
+                <p className="text-sm text-muted-foreground">{texto}</p>
+              </div>
             </li>
           ))}
         </ol>
@@ -80,24 +83,18 @@ export default function Negocios() {
             </li>
           ))}
         </ul>
-        <p className="text-sm text-muted-foreground">Tú decides qué publicas, a qué precio y cuántos. Lo publicas con su nombre y su foto: el cliente ve qué compra.</p>
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-xl font-extrabold text-ink">Tres reglas claras</h2>
-        <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-5 shadow-suave">
-          {[
+        <h2 className="text-xl font-extrabold text-ink">Tres reglas</h2>
+        <Desplegables
+          puntos={[
             ['Solo comida de hoy', 'Lo que publicas se vende hasta tu hora de recojo y no pasa a mañana.'],
             ['Guardas lo reservado', 'Si el cliente ya pagó con QR y no viene, esa venta se te paga igual.'],
             ['Si ya no lo tienes, avisas', 'Tocas «No lo tengo» y al cliente se le devuelve su dinero.'],
-          ].map(([que, texto]) => (
-            <li key={que} className="py-4">
-              <b className="block text-base text-ink">{que}</b>
-              <span className="text-sm text-muted-foreground">{texto}</span>
-            </li>
-          ))}
-        </ul>
-        <LinkButton to="/negocios/reglas">Leer todas las reglas para negocios</LinkButton>
+          ]}
+        />
+        <LinkButton to="/negocios/reglas">Todas las reglas</LinkButton>
       </section>
 
       <div className="sm:max-w-md">{escribir}</div>

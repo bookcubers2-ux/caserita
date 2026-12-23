@@ -236,7 +236,7 @@ export default function Home() {
         <Buscador valor={busqueda} onChange={setBusqueda} />
       </header>
 
-      <div className="pagina space-y-6 pb-8 pt-4 lg:pt-8">
+      <div className="pagina flex flex-col gap-6 pb-8 pt-4 lg:pt-8">
         {/* Computadora: el título a la izquierda y el buscador a la derecha, en la misma franja. */}
         <div className="hidden items-end justify-between gap-10 lg:flex">
           <div className="min-w-0">
@@ -262,9 +262,8 @@ export default function Home() {
 
         {bolsas.length > 0 && (
           <>
-           <div className="space-y-6 lg:flex lg:items-center lg:justify-between lg:gap-8 lg:space-y-0">
             {categorias.length > 1 && (
-              <nav aria-label="Tipos de comida" className="deslizable -mx-4 gap-4 px-4 py-1.5 lg:mx-0 lg:min-w-0 lg:flex-1 lg:gap-6 lg:px-1">
+              <nav aria-label="Tipos de comida" className="deslizable -mx-4 gap-3 px-4 py-1.5 lg:mx-0 lg:gap-6 lg:px-1">
                 {[null, ...categorias].map((c) => {
                   const activa = categoria === c
                   return (
@@ -273,19 +272,17 @@ export default function Home() {
                       type="button"
                       aria-pressed={activa}
                       onClick={() => setCategoria(activa ? null : c)}
-                      className="tap flex w-[4.5rem] flex-col items-center gap-1.5"
+                      className="tap flex w-[4.75rem] flex-col items-center gap-1.5"
                     >
                       <span className={`grid size-16 place-items-center overflow-hidden rounded-full bg-brand-soft ring-offset-2 ring-offset-background ${activa ? 'ring-[3px] ring-brand' : ''}`}>
                         {c ? <Foto src={CATEGORIA[c].foto} alt="" eager className="size-full object-cover" /> : <Simbolo className="h-8 w-auto text-brand" />}
                       </span>
-                      <span className={`text-sm ${activa ? 'font-extrabold text-brand-dark' : 'font-semibold text-ink'}`}>{c ? CATEGORIA[c].nombre : 'Todo'}</span>
+                      <span className={`text-center text-sm leading-tight ${activa ? 'font-extrabold text-brand-dark' : 'font-semibold text-ink'}`}>{c ? CATEGORIA[c].nombre : 'Todo'}</span>
                     </button>
                   )
                 })}
               </nav>
             )}
-
-           </div>
 
             {destacados && destacados.ofertas.length >= 3 && (
               <Destacados titulo={destacados.ofertasCerca ? 'Mejores ofertas cerca de ti' : 'Mejores ofertas de hoy'} clave="ofertas" filas={destacados.ofertas} ahora={ahora} />

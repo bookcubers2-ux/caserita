@@ -1,25 +1,27 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { MapPin, Navigation, Share2, Store } from 'lucide-react'
+import { Heart, Navigation, Share2, Store } from 'lucide-react'
 import type { Vendedor } from '../types'
 import { ErrorApi, getNegocio } from '../services/api'
 import { useStore } from '../store'
 import { useLugar } from '../lugar'
-import { compartir } from '../lib/compartir'
+import { compartir, vibrar } from '../lib/compartir'
+import { alternarFavorito, esFavorito, useFavoritos } from '../lib/favoritos'
 import { minutosAPie, textoDistancia } from '../lib/geo'
 import { comoLlegar } from '../lib/producto'
 import { useAhora } from '../lib/useAhora'
 import { useTitulo } from '../lib/useTitulo'
-import Corazon from '../components/Corazon'
 import Opiniones from '../components/Opiniones'
 import TarjetaProducto from '../components/TarjetaProducto'
-import { Button, Cabecera, Confianza, EnlaceExterno, LinkButton, Skeleton, Vacio } from '../components/ui'
+import { ATAJO, TARJETA } from '../components/estilos'
+import { BackButton, Button, Cabecera, Confianza, LinkButton, Skeleton, Vacio } from '../components/ui'
 
 /** La página de un negocio: quién es, dónde queda, qué tiene hoy y qué dicen de él. */
 export default function Negocio() {
   const { id = '' } = useParams()
   const { bolsas } = useStore()
   const { lugar, distanciaA } = useLugar()
+  const guardado = esFavorito(useFavoritos(), id)
   const ahora = useAhora()
   const [pedido, setPedido] = useState<{ id: string; negocio?: Vendedor; falla?: 'no-existe' | 'sin-senal' } | null>(null)
   const [intento, setIntento] = useState(0)
@@ -75,54 +77,55 @@ export default function Negocio() {
   const aPie = km === null ? null : minutosAPie(km)
 
   return (
-    <div className="pagina space-y-6 pb-10 pt-3">
-      <Cabecera titulo={negocio.nombre} volverA="/">
-        <button
-          type="button"
-          aria-label="Compartir"
-          onClick={() => compartir(`Mira lo que ${negocio.nombre} tiene hoy en Caserita:`, `/negocio/${negocio.id}`)}
-          className="tap grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-surface"
-        >
-          <Share2 className="size-5" aria-hidden />
-        </button>
-        <Corazon vendedor={negocio} className="!bg-transparent !shadow-none" />
-      </Cabecera>
-
+    <div className="pagina pb-10 pt-3">
      {/* Computadora: los datos del negocio y sus opiniones a la izquierda, su comida de hoy a la derecha. */}
      <div className="space-y-6 lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start lg:gap-x-8 lg:space-y-0 xl:grid-cols-[26rem_minmax(0,1fr)]">
-      <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-suave">
-        <div className="flex items-center gap-4">
-          <span className="grid size-16 shrink-0 place-items-center rounded-full bg-brand text-2xl font-extrabold text-primary-foreground">
+      <div className="space-y-3">
+        <section className={`${TARJETA} relative flex flex-col items-center p-6 text-center`}>
+          <div className="absolute left-4 top-3">
+            <BackButton to="/" />
+          </div>
+          <span className="grid size-20 place-items-center rounded-full bg-brand text-3xl font-extrabold text-primary-foreground" aria-hidden>
             {negocio.nombre.charAt(0).toUpperCase()}
           </span>
-          <div className="min-w-0">
-            <p className="text-base font-bold text-ink">{negocio.tipo}</p>
-            <Confianza vendedor={negocio} />
-          </div>
+          <h1 className="mt-3 text-2xl font-extrabold leading-tight text-ink">{negocio.nombre}</h1>
+          <Confianza vendedor={negocio} />
+          <p className="mt-2 text-base text-muted-foreground">{negocio.direccion}</p>
+          {km !== null && (
+            <p className="text-sm font-semibold text-ubicacion">
+              {textoDistancia(km, !lugar?.exacto)}
+              {aPie && ` · unos ${aPie} min a pie`}
+            </p>
+          )}
+        </section>
+        <div className="flex gap-3">
+          <a href={comoLlegar(negocio)} target="_blank" rel="noreferrer" className={ATAJO}>
+            <Navigation aria-hidden />
+            Cómo llegar
+          </a>
+          <button
+            type="button"
+            aria-pressed={guardado}
+            onClick={() => {
+              alternarFavorito(negocio)
+              vibrar()
+            }}
+            className={ATAJO}
+          >
+            <Heart className={guardado ? 'fill-rosa text-rosa' : ''} aria-hidden />
+            {guardado ? 'Guardado' : 'Guardar'}
+          </button>
+          <button type="button" onClick={() => compartir(`Mira lo que ${negocio.nombre} tiene hoy en Caserita:`, `/negocio/${negocio.id}`)} className={ATAJO}>
+            <Share2 aria-hidden />
+            Compartir
+          </button>
         </div>
-        <p className="flex items-start gap-2 text-base text-ink">
-          <MapPin className="mt-0.5 size-5 shrink-0 text-ubicacion" aria-hidden />
-          <span>
-            {negocio.direccion}
-            {km !== null && (
-              <b className="block text-sm font-semibold text-ubicacion">
-                {textoDistancia(km, !lugar?.exacto)}
-                {aPie && ` · unos ${aPie} min a pie`}
-              </b>
-            )}
-          </span>
-        </p>
-        <EnlaceExterno href={comoLlegar(negocio)}>
-          <Navigation className="size-5" aria-hidden /> Cómo llegar
-        </EnlaceExterno>
-      </section>
+      </div>
 
       <section className="space-y-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-        <h2 className="text-lg font-extrabold text-ink">Hoy tiene</h2>
+        <h2 className="text-lg font-extrabold text-ink">Hoy</h2>
         {suyas.length === 0 ? (
-          <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground">
-            Hoy todavía no publicó nada. Tócale el corazón y lo encuentras rápido en tus favoritos cuando publique.
-          </p>
+          <p className={`${TARJETA} p-5 text-base text-muted-foreground`}>Todavía no publicó nada.</p>
         ) : (
           <div className="rejilla">
             {suyas.map((b) => (
@@ -134,7 +137,7 @@ export default function Negocio() {
 
       {negocio.rating > 0 && (
         <section className="space-y-3 lg:col-start-1 lg:pt-6">
-          <h2 className="text-lg font-extrabold text-ink">Lo que dicen los vecinos</h2>
+          <h2 className="text-lg font-extrabold text-ink">Opiniones</h2>
           <Opiniones vendedorId={negocio.id} />
         </section>
       )}

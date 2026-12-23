@@ -137,7 +137,7 @@ export default function Mapa() {
   if (vacio) {
     return (
       <div className="pagina space-y-5 pb-8 pt-5">
-        <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Mapa</h1>
+        <h1 className="text-3xl font-extrabold text-ink">Mapa</h1>
         <SinBolsas />
       </div>
     )

@@ -88,7 +88,7 @@ function Pedido({
   }
   const cobra = (r.metodoPago === 'efectivo' && r.estadoPago !== 'pagado') || porAnotar?.enEfectivo
   return (
-    <div className={`rounded-2xl border bg-card p-4 shadow-suave ${abierto || porAnotar ? 'border-brand/40' : 'border-border opacity-80'}`}>
+    <div className={`rounded-3xl border bg-card p-4 shadow-suave ${abierto || porAnotar ? 'border-brand/40' : 'border-border opacity-80'}`}>
       <div className="flex items-start gap-3">
         {r.bolsa && <Foto src={r.bolsa.imagen} alt="" className="size-14 shrink-0 rounded-xl object-cover" />}
         <div className="min-w-0 flex-1">
@@ -102,7 +102,7 @@ function Pedido({
               </span>
             )}
           </div>
-          <p className="truncate text-base font-bold text-ink">{queLleva(r.cantidad, r.bolsa?.titulo ?? '')}</p>
+          <p className="line-clamp-2 text-base font-bold leading-snug text-ink">{queLleva(r.cantidad, r.bolsa?.titulo ?? '')}</p>
           <p className="text-sm text-muted-foreground">
             {r.fecha} · Bs {r.total}
           </p>
@@ -365,7 +365,7 @@ export default function PedidosPanel() {
 
   return (
     <div className="pagina space-y-5 pb-10 pt-5">
-      <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Pedidos</h1>
+      <h1 className="text-3xl font-extrabold text-ink">Pedidos</h1>
 
      {/* Computadora: los números del día y la casilla del código, lado a lado. */}
      <div className="space-y-5 lg:flex lg:items-start lg:gap-8 lg:space-y-0">

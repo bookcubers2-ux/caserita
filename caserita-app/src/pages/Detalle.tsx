@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { ChevronRight, Clock, MapPin, Navigation, Share2, ShoppingBag } from 'lucide-react'
+import { ChevronRight, Clock, MapPin, Share2, ShoppingBag } from 'lucide-react'
 import type { BolsaConVendedor } from '../types'
 import { REFRESCO_MS, useSondeo, useStore } from '../store'
 import { useLugar } from '../lugar'
@@ -15,19 +15,8 @@ import Corazon from '../components/Corazon'
 import Foto from '../components/Foto'
 import HojaReserva from '../components/HojaReserva'
 import Opiniones from '../components/Opiniones'
-import { BackButton, Button, Confianza, Descuento, Enlace, LinkButton, PrecioAntes, Skeleton, Vacio } from '../components/ui'
-
-function Renglon({ icono, titulo, children }: { icono: React.ReactNode; titulo: React.ReactNode; children?: React.ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 py-3.5">
-      <span className="mt-0.5 shrink-0 text-brand-dark">{icono}</span>
-      <div className="min-w-0 flex-1">
-        <p className="text-base font-bold text-ink">{titulo}</p>
-        {children}
-      </div>
-    </div>
-  )
-}
+import { FILA, TARJETA } from '../components/estilos'
+import { BackButton, Button, Confianza, Descuento, Enlace, Fila, LinkButton, PrecioAntes, Skeleton, Vacio } from '../components/ui'
 
 function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
   const { bolsas } = useStore()
@@ -46,7 +35,7 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
 
   const boton = (
     <Button full disabled={!sePuede} onClick={() => setReservando(true)}>
-      {yaCerro ? 'Ya terminó por hoy' : sinStock ? 'Agotado por hoy' : 'Reservar'}
+      {yaCerro ? 'Ya terminó por hoy' : sinStock ? 'Agotado por hoy' : `Reservar · Bs ${bolsa.precioNuevo}`}
     </Button>
   )
 
@@ -87,55 +76,60 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
         <div className="space-y-5 px-4 pt-5 lg:px-0 lg:pt-0 2xl:grid 2xl:grid-cols-2 2xl:items-start 2xl:gap-10 2xl:space-y-0">
          <div className="space-y-5">
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-extrabold leading-tight text-ink lg:text-3xl">{bolsa.titulo}</h1>
-            </div>
-            <p className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="text-4xl font-extrabold text-brand">Bs {bolsa.precioNuevo}</span>
+            <h1 className="text-2xl font-extrabold leading-tight text-ink lg:text-3xl">{bolsa.titulo}</h1>
+            <p className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-3xl font-extrabold text-brand">Bs {bolsa.precioNuevo}</span>
               <PrecioAntes bolsa={bolsa} className="text-lg" />
             </p>
-            <p className="mt-3 text-base text-ink">{bolsa.descripcion}</p>
+            <p className="mt-2 text-base text-muted-foreground">{bolsa.descripcion}</p>
           </div>
 
-          <div className="divide-y divide-border rounded-3xl border border-border bg-card px-4 shadow-suave">
-            <Renglon icono={<Clock className="size-5" aria-hidden />} titulo={textoRecojo(bolsa, ahora)}>
-              {(yaCerro || falta) && (
-                <p className={`text-sm ${falta ? 'font-bold text-ambar-ink' : 'text-muted-foreground'}`}>{yaCerro ? 'Esta comida era solo de hoy.' : `${falta} para recoger`}</p>
-              )}
-            </Renglon>
-            <Renglon icono={<MapPin className="size-5" aria-hidden />} titulo={vendedor.direccion}>
-              {km !== null && (
-                <p className="text-sm font-semibold text-ubicacion">
-                  {textoDistancia(km, !lugar?.exacto)}
-                  {aPie && ` · unos ${aPie} min a pie`}
-                </p>
-              )}
-              <a href={comoLlegar(vendedor)} target="_blank" rel="noreferrer" className="tap mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-brand-dark underline underline-offset-4">
-                <Navigation className="size-4" aria-hidden /> Cómo llegar
-              </a>
-            </Renglon>
-            <Renglon icono={<ShoppingBag className="size-5" aria-hidden />} titulo={yaCerro ? 'Ya no se puede reservar' : textoQuedan(bolsa)} />
-          </div>
+          <section className={TARJETA}>
+            <Enlace to={`/negocio/${vendedor.id}`} className={`${FILA} !pl-4`}>
+              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-brand text-lg font-extrabold text-primary-foreground" aria-hidden>
+                {vendedor.nombre.charAt(0).toUpperCase()}
+              </span>
+              <span className="flex min-w-0 flex-1 items-center gap-2 border-b border-border py-3 pr-4">
+                <span className="min-w-0 flex-1">
+                  <b className="block truncate font-bold">{vendedor.nombre}</b>
+                  <Confianza vendedor={vendedor} />
+                </span>
+                <ChevronRight className="size-5 shrink-0 text-muted-foreground/60" aria-hidden />
+              </span>
+            </Enlace>
+            <div className={FILA}>
+              <Fila icono={<Clock aria-hidden />} flecha={false}>
+                {textoRecojo(bolsa, ahora)}
+                {(yaCerro || falta) && (
+                  <span className={`block text-sm ${falta ? 'font-bold text-ambar-ink' : 'font-normal text-muted-foreground'}`}>{yaCerro ? 'Esta comida era solo de hoy.' : falta}</span>
+                )}
+              </Fila>
+            </div>
+            <a href={comoLlegar(vendedor)} target="_blank" rel="noreferrer" className={FILA}>
+              <Fila icono={<MapPin aria-hidden />} valor={<b className="font-bold text-brand-dark">Cómo llegar</b>} flecha={false}>
+                {vendedor.direccion}
+                {km !== null && (
+                  <span className="block text-sm font-semibold text-ubicacion">
+                    {textoDistancia(km, !lugar?.exacto)}
+                    {aPie && ` · unos ${aPie} min a pie`}
+                  </span>
+                )}
+              </Fila>
+            </a>
+            <div className={FILA}>
+              <Fila icono={<ShoppingBag aria-hidden />} flecha={false}>
+                {yaCerro ? 'Ya no se puede reservar' : textoQuedan(bolsa)}
+              </Fila>
+            </div>
+          </section>
 
           <div className="hidden lg:block">{boton}</div>
          </div>
 
          <div className="space-y-5">
-          <Enlace to={`/negocio/${vendedor.id}`} className="tap flex items-center gap-3 rounded-3xl border border-border bg-card p-4 shadow-suave">
-            <span className="grid size-12 shrink-0 place-items-center rounded-full bg-brand text-lg font-extrabold text-primary-foreground">
-              {vendedor.nombre.charAt(0).toUpperCase()}
-            </span>
-            <span className="min-w-0 flex-1">
-              <b className="block truncate text-base text-ink">{vendedor.nombre}</b>
-              <span className="block truncate text-sm text-muted-foreground">{vendedor.tipo}</span>
-              <Confianza vendedor={vendedor} />
-            </span>
-            <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-          </Enlace>
-
           {vendedor.rating > 0 && (
             <section className="space-y-3">
-              <h2 className="text-lg font-extrabold text-ink">Lo que dicen los vecinos</h2>
+              <h2 className="text-lg font-extrabold text-ink">Opiniones</h2>
               <Opiniones vendedorId={vendedor.id} cuantas={3} />
             </section>
           )}
@@ -143,13 +137,13 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
           {otros.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-lg font-extrabold text-ink">Más de {vendedor.nombre}</h2>
-              <ul className="space-y-2">
+              <ul className={`divide-y divide-border ${TARJETA}`}>
                 {otros.map((o) => (
                   <li key={o.id}>
-                    <Enlace to={`/bolsa/${o.id}`} replace className="tap flex items-center gap-3 rounded-2xl border border-border bg-card p-2.5 pr-4">
+                    <Enlace to={`/bolsa/${o.id}`} replace className="tap flex items-center gap-3 p-3 pr-4 hover:bg-surface">
                       <Foto src={o.imagen} alt="" className="size-14 shrink-0 rounded-xl object-cover" />
                       <span className="min-w-0 flex-1">
-                        <b className="block truncate text-sm text-ink">{o.titulo}</b>
+                        <b className="block truncate text-base font-semibold text-ink">{o.titulo}</b>
                         <span className="block truncate text-sm text-muted-foreground">{textoRecojo(o, ahora)}</span>
                       </span>
                       <span className="shrink-0 text-base font-extrabold text-brand">Bs {o.precioNuevo}</span>
@@ -164,13 +158,7 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
       </div>
 
       {/* Teléfono: el botón siempre a la vista. */}
-      <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-4 bg-card px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-barra lg:hidden">
-        <p className="shrink-0 leading-tight">
-          <span className="block text-2xl font-extrabold text-brand">Bs {bolsa.precioNuevo}</span>
-          <span className="text-xs font-semibold text-muted-foreground">cada uno</span>
-        </p>
-        <div className="min-w-0 flex-1">{boton}</div>
-      </div>
+      <div className="fixed inset-x-0 bottom-0 z-40 bg-card px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-barra lg:hidden">{boton}</div>
 
       {reservando && <HojaReserva bolsa={bolsa} onCerrar={() => setReservando(false)} />}
     </div>

@@ -100,15 +100,15 @@ function Producto({ p, onEditar }: { p: Publicacion; onEditar: () => void }) {
             <span className="text-lg font-extrabold text-brand">Bs {p.precio}</span>
             <PrecioAntes bolsa={{ precioViejo: p.precioNormal ?? p.precio, precioNuevo: p.precio }} className="text-sm" />
           </p>
-          <p className="flex items-center gap-1 text-sm font-semibold text-ink">
+          <p className="flex items-center gap-1 text-sm text-muted-foreground">
             <Clock className="size-4 shrink-0" aria-hidden /> Hasta las {p.horario.split('-')[1]}
           </p>
           <button
             type="button"
             onClick={onEditar}
-            className="tap -ml-1 mt-1 inline-flex min-h-10 items-center gap-1.5 rounded-full px-1 text-sm font-bold text-brand-dark underline underline-offset-4"
+            className="tap -ml-1 mt-1 inline-flex min-h-10 items-center gap-1.5 rounded-full px-1 text-sm font-bold text-brand-dark"
           >
-            <Pencil className="size-4" aria-hidden /> Cambiar precio u hora
+            <Pencil className="size-4" aria-hidden /> Editar
           </button>
         </div>
         <Interruptor p={p} />
@@ -171,7 +171,7 @@ function EditarProducto({ p, conPedidos, onCerrar }: { p: Publicacion; conPedido
   }
 
   return (
-    <Hoja titulo="Cambiar precio u hora" onCerrar={onCerrar}>
+    <Hoja titulo="Editar" onCerrar={onCerrar}>
       {(cerrar) => (
         <div className="space-y-6">
           <div className="flex items-center gap-3">
@@ -339,7 +339,7 @@ export default function Productos() {
     <div className="pagina space-y-7 pb-10 pt-5">
       <div className="lg:flex lg:items-end lg:justify-between lg:gap-8">
         <div>
-          <h1 className="text-2xl font-extrabold leading-tight text-ink lg:text-3xl">{sesion?.vendedor.nombre}</h1>
+          <h1 className="text-3xl font-extrabold leading-tight text-ink">{sesion?.vendedor.nombre}</h1>
         </div>
         <div className="mt-4 lg:mt-0 lg:w-72">
           <LinkButton to="/vendedor/nuevo" variant="brand">

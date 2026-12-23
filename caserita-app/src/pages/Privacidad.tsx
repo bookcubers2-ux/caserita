@@ -2,7 +2,7 @@ import { MessageCircle } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { enlaceWhatsApp } from '../lib/celular'
 import { useTitulo } from '../lib/useTitulo'
-import { Cabecera, EnlaceExterno } from '../components/ui'
+import { Cabecera, Desplegables, EnlaceExterno } from '../components/ui'
 
 type Punto = [que: string, texto: string]
 
@@ -26,7 +26,7 @@ const PUNTOS: Punto[] = [
   ['Avisos', 'Si los activas, tu navegador nos da una dirección para enviártelos. Viajan cifrados por el servicio de tu navegador (Google, Apple, Mozilla o Microsoft) y solo tu celular puede leerlos. Los apagas en Perfil cuando quieras.'],
   ['En tu celular', 'Caserita guarda en tu navegador un número que reconoce a tu celular, tu nombre, tus favoritos y lo último que viste, para abrir rápido y funcionar con mala señal. No usamos publicidad ni programas que te sigan por internet.'],
   ['Dónde se guarda', 'En los servidores que Caserita usa para funcionar (Vercel y Neon). Los correos salen por Resend, que solo recibe tu correo y el mensaje. No vendemos tus datos ni se los damos a nadie para publicidad.'],
-  ['Borrar tus datos', 'En Perfil, toca «Borrar mi cuenta»: se borran tu nombre, tu celular, tu fecha de nacimiento, tu correo y tu cuenta. Los pedidos quedan sin tus datos, solo para cuadrar las cuentas con los negocios. También puedes pedirlo por WhatsApp.'],
+  ['Borrar tus datos', 'En Perfil, toca tu nombre y luego «Borrar mi cuenta»: se borran tu nombre, tu celular, tu fecha de nacimiento, tu correo y tu cuenta. Los pedidos quedan sin tus datos, solo para cuadrar las cuentas con los negocios. También puedes pedirlo por WhatsApp.'],
 ]
 
 export default function Privacidad() {
@@ -35,15 +35,7 @@ export default function Privacidad() {
   return (
     <div className="pagina max-w-2xl space-y-6 pb-10 pt-3">
       <Cabecera titulo="Tus datos en Caserita" volverA="/perfil" />
-      <p className="text-base text-muted-foreground">Pedimos lo mínimo para que recibas tu comida. Aquí está todo, sin letra chica.</p>
-      <dl className="divide-y divide-border rounded-3xl border border-border bg-card px-5 shadow-suave">
-        {PUNTOS.map(([que, texto]) => (
-          <div key={que} className="py-4">
-            <dt className="text-base font-bold text-ink">{que}</dt>
-            <dd className="mt-0.5 text-sm text-muted-foreground">{texto}</dd>
-          </div>
-        ))}
-      </dl>
+      <Desplegables puntos={PUNTOS} />
       {WHATSAPP_CASERITA && (
         <EnlaceExterno href={enlaceWhatsApp(WHATSAPP_CASERITA, 'Hola, quiero que borren mis datos de Caserita.')}>
           <MessageCircle className="size-5" aria-hidden /> Pedir que borren mis datos

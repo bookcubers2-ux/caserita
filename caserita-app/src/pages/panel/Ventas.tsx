@@ -62,7 +62,7 @@ export default function Ventas() {
 
   return (
     <div className="pagina space-y-6 pb-10 pt-5">
-      <h1 className="text-2xl font-extrabold text-ink lg:text-3xl">Mis ventas</h1>
+      <h1 className="text-3xl font-extrabold text-ink">Ventas</h1>
 
      {/* Computadora: la plata y la cuenta a la izquierda, lo que se vendió a la derecha. */}
      <div className="space-y-6 lg:grid lg:grid-cols-[26rem_minmax(0,1fr)] lg:items-start lg:gap-8 lg:space-y-0">

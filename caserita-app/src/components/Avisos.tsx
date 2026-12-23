@@ -115,17 +115,15 @@ export function AvisameCuandoHaya() {
   )
 }
 
-/** La fila de Perfil: muestra cómo están y los prende o apaga con un toque. */
+/** La fila de Perfil: un interruptor. En un iPhone sin instalar no sale: ahí Perfil ya invita a instalar. */
 export function FilaAvisos({ className }: { className: string }) {
   const { estado, ocupado, tocar, apagar, mostrarToast } = useActivar('pedidos')
-  const [instalando, setInstalando] = useState(false)
-  if (estado === 'no' || estado === 'cargando') return null
+  if (estado === 'no' || estado === 'cargando' || estado === 'instalar') return null
 
-  const etiqueta = { activos: 'Activados', apagados: 'Activar', bloqueados: 'Bloqueados', instalar: 'Instala la app' }[estado]
+  const activos = estado === 'activos'
   const alTocar = async () => {
-    if (estado === 'instalar') return setInstalando(true)
     if (estado === 'bloqueados') return mostrarToast('Actívalos en los ajustes del navegador')
-    if (estado === 'activos') {
+    if (activos) {
       await apagar()
       return mostrarToast('Avisos apagados')
     }
@@ -133,19 +131,18 @@ export function FilaAvisos({ className }: { className: string }) {
   }
 
   return (
-    <>
-      <button type="button" disabled={ocupado} onClick={() => void alTocar()} className={className}>
-        <span className="shrink-0 text-brand-dark">
-          <Bell className="size-5" aria-hidden />
-        </span>
+    <button type="button" role="switch" aria-checked={activos} disabled={ocupado} onClick={() => void alTocar()} className={className}>
+      <Bell className="size-[1.375rem] shrink-0" strokeWidth={1.75} aria-hidden />
+      <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 pr-4">
         <span className="min-w-0 flex-1">Avisos</span>
         {ocupado ? (
-          <Loader className="size-4 shrink-0 animate-spin text-muted-foreground" aria-label="Activando" />
+          <Loader className="size-5 shrink-0 animate-spin text-muted-foreground" aria-label="Un momento" />
         ) : (
-          <span className={`shrink-0 text-sm font-semibold ${estado === 'activos' ? 'text-brand-dark' : 'text-muted-foreground'}`}>{etiqueta}</span>
+          <span aria-hidden className={`flex h-[1.875rem] w-[3.125rem] shrink-0 items-center rounded-full p-0.5 transition-colors ${activos ? 'bg-brand' : 'bg-ink/25'}`}>
+            <span className={`size-[1.625rem] rounded-full bg-card shadow-suave transition-transform ${activos ? 'translate-x-5' : ''}`} />
+          </span>
         )}
-      </button>
-      {instalando && <ComoInstalar despues="Ábrela desde tu pantalla de inicio y activa los avisos en Perfil." onCerrar={() => setInstalando(false)} />}
-    </>
+      </span>
+    </button>
   )
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Star } from 'lucide-react'
 import type { Opinion } from '../types'
 import { getOpiniones } from '../services/api'
+import { TARJETA } from './estilos'
 
 /** Lo que dijeron otros vecinos de un negocio. `cuantas` limita la lista en la ficha del producto. */
 export default function Opiniones({ vendedorId, cuantas }: { vendedorId: string; cuantas?: number }) {
@@ -24,13 +25,15 @@ export default function Opiniones({ vendedorId, cuantas }: { vendedorId: string;
   }
 
   return (
-    <ul className="space-y-2">
+    <ul className={`divide-y divide-border ${TARJETA}`}>
       {opiniones.slice(0, cuantas).map((o, i) => (
-        <li key={i} className="rounded-2xl border border-border bg-card p-4">
+        <li key={i} className="px-5 py-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-bold text-ink">{o.nombre}</span>
-            <span className="inline-flex items-center gap-1 text-sm font-bold text-ambar-ink">
-              <Star className="size-4 fill-ambar text-ambar" aria-hidden /> {o.estrellas} de 5<span className="font-semibold text-muted-foreground"> · {o.fecha}</span>
+            <span className="min-w-0 truncate text-base font-semibold text-ink">{o.nombre}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-ink">
+              <Star className="size-4 fill-ambar text-ambar" aria-hidden /> {o.estrellas}
+              <span className="sr-only"> de 5 estrellas</span>
+              <span className="font-normal text-muted-foreground"> · {o.fecha}</span>
             </span>
           </div>
           {o.comentario && <p className="mt-1 text-sm text-muted-foreground">{o.comentario}</p>}

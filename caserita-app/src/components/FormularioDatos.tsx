@@ -35,7 +35,7 @@ function Campo({ id, etiqueta, opcional, ...rest }: InputHTMLAttributes<HTMLInpu
  * mismo formulario de «Mis datos». Con Google el nombre ya viene escrito, pero manda lo que ponga aquí.
  *
  * `clave`: pide también una contraseña, solo al crear una cuenta con correo. Quien entra con Google
- * no la necesita; si quiere una, la pone en Perfil. `guardar` reemplaza lo que pasa al enviar (por ejemplo, crear la cuenta).
+ * no la necesita; si quiere una, la pone en Perfil, en sus datos. `guardar` reemplaza lo que pasa al enviar (por ejemplo, crear la cuenta).
  */
 export default function FormularioDatos({
   inicio,

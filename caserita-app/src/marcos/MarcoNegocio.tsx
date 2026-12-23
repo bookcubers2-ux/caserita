@@ -14,7 +14,8 @@ import { ActivarAvisos } from '../components/Avisos'
 import EntrarNegocio from '../components/EntrarNegocio'
 import Hoja from '../components/Hoja'
 import Logotipo from '../components/Logotipo'
-import { Enlace } from '../components/ui'
+import { FILA, TARJETA } from '../components/estilos'
+import { Enlace, Fila } from '../components/ui'
 
 const PESTANAS = [
   { to: '/vendedor', nombre: 'Productos', Icono: Store },
@@ -24,8 +25,6 @@ const PESTANAS = [
 
 /** Con qué parte abre la app quien tiene un negocio: la suya, hasta que elija ir a comprar. */
 const CLAVE_MODO = 'modo'
-
-const OPCION = 'tap flex min-h-14 w-full items-center gap-3 border-b border-border text-left text-base font-semibold text-ink last:border-b-0'
 
 /** La misma barra verde de la tienda, con la etiqueta que dice que esta es la parte de los negocios. */
 function Barra({ children }: { children?: React.ReactNode }) {
@@ -203,18 +202,18 @@ export default function MarcoPanel() {
                   onCerrar={() => setSaliendo(false)}
                 />
               ) : (
-                <div>
-                  <Enlace to="/negocios/reglas" onClick={cerrar} className={OPCION}>
-                    <ScrollText className="size-5 shrink-0 text-brand-dark" aria-hidden /> Reglas para negocios
+                <div className={`${TARJETA} !shadow-none`}>
+                  <Enlace to="/negocios/reglas" onClick={cerrar} className={FILA}>
+                    <Fila icono={<ScrollText aria-hidden />}>Reglas</Fila>
                   </Enlace>
                   {WHATSAPP_CASERITA && (
                     <a
                       href={enlaceWhatsApp(WHATSAPP_CASERITA, `Hola, soy de ${sesion.vendedor.nombre} y necesito ayuda con Caserita.`)}
                       target="_blank"
                       rel="noreferrer"
-                      className={OPCION}
+                      className={FILA}
                     >
-                      <CircleHelp className="size-5 shrink-0 text-brand-dark" aria-hidden /> Ayuda por WhatsApp
+                      <Fila icono={<CircleHelp aria-hidden />}>Ayuda</Fila>
                     </a>
                   )}
                   <button
@@ -224,12 +223,14 @@ export default function MarcoPanel() {
                       cerrar()
                       ir('/')
                     }}
-                    className={OPCION}
+                    className={FILA}
                   >
-                    <ShoppingBasket className="size-5 shrink-0 text-brand-dark" aria-hidden /> Ir a comprar comida
+                    <Fila icono={<ShoppingBasket aria-hidden />}>Ir a comprar</Fila>
                   </button>
-                  <button type="button" onClick={() => setSaliendo(true)} className={`${OPCION} text-destructive`}>
-                    <LogOut className="size-5 shrink-0" aria-hidden /> Salir de este negocio
+                  <button type="button" onClick={() => setSaliendo(true)} className={FILA}>
+                    <Fila icono={<LogOut aria-hidden />} flecha={false}>
+                      Cerrar sesión
+                    </Fila>
                   </button>
                 </div>
               )}
