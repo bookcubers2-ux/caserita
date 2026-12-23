@@ -12,11 +12,12 @@ import type {
   Publicacion,
   ReservaConBolsa,
   SesionVendedor,
+  DatosPersona,
   Usuario,
   Vendedor,
 } from '../types'
 import { enDemo } from '../lib/almacen'
-import { clienteId, datosCliente } from '../lib/cliente'
+import { clienteId } from '../lib/cliente'
 import type { Entrada, Forma, Proveedor } from '../lib/cuenta'
 import { ErrorApi } from './errores'
 
@@ -120,40 +121,37 @@ export interface PedidoDeAvisos {
 export const guardarAvisos = (s: PedidoDeAvisos) => pedir<void>('/avisos', json('POST', s))
 export const quitarAvisos = (endpoint: string, para: PedidoDeAvisos['para']) => pedir<void>('/avisos', json('DELETE', { endpoint, para }))
 
-export interface CuentaAbierta {
+export interface CuentaAbierta extends DatosPersona, Pick<Usuario, 'nombre' | 'completo' | 'contrasena'> {
   clienteId: string
   proveedor: Forma
-  nombre: string
-  telefono: string
   correo: string
 }
 
 /** El servidor comprueba la credencial con Google, Facebook o Apple y dice de quién es este celular ahora. */
 export const entrarCon = async (proveedor: Proveedor, credencial: string, nombre?: string): Promise<CuentaAbierta> =>
   local
-    ? { clienteId: clienteId(), proveedor, nombre: datosCliente().nombre || 'Vecino de ejemplo', telefono: datosCliente().telefono, correo: '' }
+    ? { ...(await deEjemplo('')), proveedor, contrasena: 'puede' }
     : pedir('/entrar', json('POST', { proveedor, credencial, nombre }))
 
 // En la práctica ningún correo tiene cuenta todavía: se crea una de ejemplo y se entra con cualquier contraseña.
-const deEjemplo = (correo: string, nombre?: string): CuentaAbierta => ({
-  clienteId: clienteId(),
-  proveedor: 'correo',
-  nombre: nombre || datosCliente().nombre || 'Vecino de ejemplo',
-  telefono: datosCliente().telefono,
-  correo: correo.trim().toLowerCase(),
-})
+const deEjemplo = async (correo: string, datos?: DatosPersona): Promise<CuentaAbierta> => {
+  const u = datos ? await (await local!).actualizarPersona(datos) : await (await local!).getUsuario()
+  const { nombre, nombres, apellidos, nacimiento, telefono, completo } = u
+  return { clienteId: clienteId(), proveedor: 'correo', nombre, nombres, apellidos, nacimiento, telefono, completo, contrasena: 'tiene', correo: correo.trim().toLowerCase() }
+}
 
 /** Si el correo ya tiene cuenta se pide su contraseña; si no, se crea una. */
 /** `entraCon`: ese correo ya entra con Google (u otro), y por ahí tiene que seguir. */
 export const buscarCorreo = async (correo: string): Promise<{ existe: boolean; entraCon?: string | null }> =>
   local ? { existe: false } : pedir('/correo/buscar', json('POST', { correo }))
 
-export const crearConCorreo = async (correo: string, clave: string, nombre: string): Promise<CuentaAbierta> =>
-  local ? deEjemplo(correo, nombre) : pedir('/correo/crear', json('POST', { correo, clave, nombre }))
+export const crearConCorreo = async (correo: string, clave: string, datos: DatosPersona): Promise<CuentaAbierta> =>
+  local ? deEjemplo(correo, datos) : pedir('/correo/crear', json('POST', { correo, clave, ...datos }))
 
 export const entrarConCorreo = async (correo: string, clave: string): Promise<CuentaAbierta> =>
   local ? deEjemplo(correo) : pedir('/correo/entrar', json('POST', { correo, clave }))
 
+/** Sin `actual`: la primera contraseña de quien entró con Google. */
 export const cambiarClave = async (actual: string, nueva: string): Promise<{ ok: true }> =>
   local ? { ok: true } : pedir('/correo/clave', json('POST', { actual, nueva }))
 
@@ -194,6 +192,9 @@ export const getUsuario = async () => (local ? (await local).getUsuario() : pedi
 
 export const actualizarUsuario = async (datos: { nombre: string; telefono: string }) =>
   local ? (await local).actualizarUsuario(datos) : pedir<Usuario>('/usuario', json('PUT', datos))
+
+export const actualizarPersona = async (datos: DatosPersona) =>
+  local ? (await local).actualizarPersona(datos) : pedir<Usuario>('/usuario', json('PUT', datos))
 
 // -------------------------------------------------------- panel del negocio
 

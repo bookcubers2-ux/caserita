@@ -19,6 +19,7 @@ import type {
   Reserva,
   ReservaConBolsa,
   SesionVendedor,
+  DatosPersona,
   Usuario,
   Vendedor,
 } from '../types'
@@ -337,6 +338,9 @@ export async function calificarApi(id: string, estrellas: number, comentario: st
 
 // ------------------------------------------------------------------- usuario
 
+/** En la práctica los datos duran mientras la app está abierta. */
+let persona: DatosPersona | null = null
+
 export async function getUsuario(): Promise<Usuario> {
   const validas = estado.reservas.filter((r) => r.estado === 'entregada' || (r.estado === 'activa' && !sinRecoger(r)))
   const sumar = (cuanto: (r: ReservaInterna) => number) => validas.reduce((s, r) => s + cuanto(r), 0)
@@ -344,6 +348,11 @@ export async function getUsuario(): Promise<Usuario> {
   return {
     id: 'local',
     ...datosCliente(),
+    nombres: persona?.nombres ?? datosCliente().nombre,
+    apellidos: persona?.apellidos ?? '',
+    nacimiento: persona?.nacimiento ?? '',
+    completo: persona !== null,
+    contrasena: 'no',
     ciudad: 'Santa Cruz de la Sierra',
     comidasRescatadas: comidas,
     comidasEsteMes: comidas,
@@ -355,6 +364,11 @@ export async function getUsuario(): Promise<Usuario> {
 export async function actualizarUsuario(datos: { nombre: string; telefono: string }): Promise<Usuario> {
   guardarDatosCliente(datos)
   return getUsuario()
+}
+
+export async function actualizarPersona(datos: DatosPersona): Promise<Usuario> {
+  persona = datos
+  return actualizarUsuario({ nombre: `${datos.nombres} ${datos.apellidos}`, telefono: datos.telefono })
 }
 
 // --------------------------------------------------------- panel del negocio

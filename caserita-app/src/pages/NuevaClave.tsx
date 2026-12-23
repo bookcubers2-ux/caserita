@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CasilleroClave } from '../components/Ingreso'
+import { CasilleroClave } from '../components/CasilleroClave'
 import { Button, LinkButton } from '../components/ui'
 import { ErrorApi } from '../services/errores'
 import { useStore } from '../store'

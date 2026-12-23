@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
-import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react'
-import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, UserRound } from 'lucide-react'
+import type { FormEvent, ReactNode } from 'react'
+import { ArrowLeft, Mail } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import * as api from '../services/api'
 import { modoDemo } from '../services/api'
-import { ErrorApi } from '../services/errores'
 import { enlaceWhatsApp } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
 import { appQueEncierra, NOMBRE_PROVEEDOR, preparar, PROVEEDORES } from '../lib/cuenta'
 import type { Proveedor } from '../lib/cuenta'
 import { useStore } from '../store'
+import { CasilleroClave } from './CasilleroClave'
+import FormularioDatos from './FormularioDatos'
 import Hoja from './Hoja'
 import { Button, Casillero, Enlace } from './ui'
 
@@ -48,65 +49,55 @@ const ENLACE = 'tap font-semibold text-brand-dark underline underline-offset-2'
 
 const mensajeDe = (e: unknown, si: string) => (e instanceof Error && e.message ? e.message : si)
 
-/** La contraseña, con un ojito para verla: en el celular es fácil equivocarse con una letra. */
-export function CasilleroClave(props: InputHTMLAttributes<HTMLInputElement> & { etiqueta: string }) {
-  const { etiqueta, ...rest } = props
-  const [ver, setVer] = useState(false)
-  return (
-    <label className="flex min-h-14 items-center gap-3 rounded-2xl border border-border bg-card pl-4 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25">
-      <LockKeyhole className="size-5 shrink-0 text-brand-dark" aria-hidden />
-      <span className="sr-only">{etiqueta}</span>
-      <input
-        type={ver ? 'text' : 'password'}
-        className="min-h-12 w-full min-w-0 bg-transparent text-base font-semibold text-ink placeholder:font-normal placeholder:text-muted-foreground focus:outline-none"
-        {...rest}
-      />
-      <button
-        type="button"
-        onClick={() => setVer((v) => !v)}
-        aria-label={ver ? 'Ocultar la contraseña' : 'Ver la contraseña'}
-        className="tap grid size-12 shrink-0 place-items-center rounded-2xl text-muted-foreground hover:text-ink"
-      >
-        {ver ? <EyeOff className="size-5" aria-hidden /> : <Eye className="size-5" aria-hidden />}
-      </button>
-    </label>
-  )
-}
+type Paso = 'correo' | 'entrar' | 'crear' | 'sinClave'
 
-type Paso = 'correo' | 'entrar' | 'crear'
-
-/**
- * Entrar con correo y contraseña, en pasos cortos como las apps grandes: primero el correo, y
- * según tenga cuenta o no, se pide la contraseña o se crea la cuenta con nombre y contraseña.
- */
-function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: (aviso?: string) => void }) {
-  const { entrarConCorreo, entrada } = useStore()
-  const [paso, setPaso] = useState<Paso>('correo')
+/** Pide que llegue a su correo un enlace para crear una contraseña. Lo usan «¿Olvidaste tu contraseña?» y quien entra con Google. */
+export function PedirEnlace({ correo, onError, children }: { correo: string; onError: (aviso: string) => void; children: string }) {
   const [enlace, setEnlace] = useState<'mandando' | 'listo' | null>(null)
-  const [correo, setCorreo] = useState('')
-  const [clave, setClave] = useState('')
-  const [nombre, setNombre] = useState(() => datosCliente().nombre)
-  const [error, setError] = useState('')
-  const [enviando, setEnviando] = useState(false)
-
-  const ir = (p: Paso, aviso = '') => {
-    setPaso(p)
-    setClave('')
-    setError(aviso)
-    setEnlace(null)
+  if (enlace === 'listo') {
+    return (
+      <p role="status" className="rounded-2xl bg-brand-soft p-3 text-center text-sm font-bold text-brand-dark">
+        Te mandamos un enlace a tu correo. Si no llega, revisa Spam.
+      </p>
+    )
   }
-
-  /** Le llega un enlace a su correo para crear otra contraseña, sin depender de nadie. */
-  const pedirEnlace = async () => {
-    setError('')
+  const pedir = async () => {
+    onError('')
     setEnlace('mandando')
     try {
       await api.pedirEnlaceClave(correo)
       setEnlace('listo')
     } catch (e) {
       setEnlace(null)
-      setError(mensajeDe(e, 'No pudimos mandar el correo. Inténtalo de nuevo.'))
+      onError(mensajeDe(e, 'No pudimos mandar el correo. Inténtalo de nuevo.'))
     }
+  }
+  return (
+    <p className="text-center text-sm">
+      <button type="button" onClick={() => void pedir()} disabled={enlace === 'mandando'} className={`${ENLACE} min-h-11 px-2`}>
+        {enlace === 'mandando' ? 'Mandando…' : children}
+      </button>
+    </p>
+  )
+}
+
+/**
+ * Entrar con correo y contraseña, en pasos cortos como las apps grandes: primero el correo, y
+ * según tenga cuenta o no, se pide la contraseña o se crea la cuenta con sus datos.
+ */
+function ConCorreo({ onListo, onVolver }: { onListo: (abierta: api.CuentaAbierta) => void; onVolver: (aviso?: string) => void }) {
+  const { entrarConCorreo, entrada } = useStore()
+  const [paso, setPaso] = useState<Paso>('correo')
+  const [correo, setCorreo] = useState('')
+  const [clave, setClave] = useState('')
+  const [servicio, setServicio] = useState('')
+  const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
+
+  const ir = (p: Paso) => {
+    setPaso(p)
+    setClave('')
+    setError('')
   }
 
   const enviar = async (e: FormEvent) => {
@@ -115,51 +106,81 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: (avis
     e.stopPropagation()
     setError('')
     if (paso === 'correo' && !/^\S+@\S+\.\S+$/.test(correo.trim())) return setError('Revisa tu correo: parece que le falta algo.')
-    if (paso === 'crear' && nombre.trim().length < 2) return setError('Escribe tu nombre: así el negocio sabe a quién entregar.')
-    if (paso === 'crear' && clave.length < 8) return setError('Tu contraseña necesita al menos 8 letras o números.')
     if (paso === 'entrar' && !clave) return setError('Escribe tu contraseña.')
     setEnviando(true)
     try {
       if (paso === 'correo') {
         const { existe, entraCon } = await api.buscarCorreo(correo)
-        // Ya entra con Google: de vuelta a los botones, con el aviso, para no crear una segunda cuenta.
-        if (!existe && entraCon) return onVolver(`Ese correo entra con ${NOMBRE_PROVEEDOR[entraCon as Proveedor] ?? entraCon}.`)
-        ir(existe ? 'entrar' : 'crear')
+        if (!existe && entraCon) {
+          // Ya tiene cuenta, pero sin contraseña: entra con Google o pide un enlace para ponerle una.
+          const nombre = NOMBRE_PROVEEDOR[entraCon as Proveedor] ?? entraCon
+          if (!entrada.recuperar) return onVolver(`Ese correo entra con ${nombre}.`)
+          setServicio(nombre)
+          ir('sinClave')
+        } else ir(existe ? 'entrar' : 'crear')
       } else {
-        await entrarConCorreo(paso, { correo, clave, nombre })
-        return onListo()
+        return onListo(await entrarConCorreo({ correo, clave }))
       }
     } catch (e) {
-      if (e instanceof ErrorApi && e.status === 409 && /entra con/.test(e.message)) return onVolver(e.message)
-      if (e instanceof ErrorApi && e.status === 409) ir('entrar', 'Ese correo ya tiene cuenta. Escribe tu contraseña.')
-      else setError(mensajeDe(e, 'No pudimos entrar. Revisa tu señal e inténtalo de nuevo.'))
+      setError(mensajeDe(e, 'No pudimos entrar. Revisa tu señal e inténtalo de nuevo.'))
     }
     setEnviando(false)
   }
 
   const olvido = enlaceWhatsApp(WHATSAPP_CASERITA, `Hola, olvidé mi contraseña de Caserita. Mi correo es ${correo.trim()}`)
 
-  return (
-    <form onSubmit={enviar} noValidate className="space-y-4">
+  const cabecera = (
+    <>
       <button type="button" onClick={paso === 'correo' ? () => onVolver() : () => ir('correo')} className={`${ENLACE} flex items-center gap-1.5 text-sm no-underline`}>
         <ArrowLeft className="size-4" aria-hidden /> {paso === 'correo' ? 'Otras formas de entrar' : 'Usar otro correo'}
       </button>
-
-      {paso !== 'correo' && (
-        <p className="text-base text-muted-foreground">
-          {paso === 'crear' && 'Cuenta nueva para '}
-          <span className="font-semibold text-ink">{correo.trim().toLowerCase()}</span>
-        </p>
-      )}
-
+      {paso !== 'correo' && <p className="truncate text-base font-semibold text-ink">{correo.trim().toLowerCase()}</p>}
       {error && (
         <p role="alert" className={AVISO}>
           {error}
         </p>
       )}
+    </>
+  )
 
-      {paso === 'correo' && (
+  if (paso === 'crear') {
+    const guardados = datosCliente()
+    return (
+      <div className="space-y-4">
+        {cabecera}
+        <FormularioDatos
+          inicio={{ nombres: guardados.nombre, apellidos: '', nacimiento: '', telefono: guardados.telefono }}
+          clave="obligatoria"
+          correo={correo.trim()}
+          boton="Crear cuenta"
+          guardar={async (datos, nueva) => onListo(await entrarConCorreo({ correo, clave: nueva, datos }))}
+          onListo={() => {}}
+        />
+      </div>
+    )
+  }
+
+  if (paso === 'sinClave') {
+    return (
+      <div className="space-y-4">
+        {cabecera}
+        <p className="text-base text-muted-foreground">Ya tienes cuenta: entras con {servicio}.</p>
+        <Button full onClick={() => onVolver()}>
+          Entrar con {servicio}
+        </Button>
+        <PedirEnlace correo={correo} onError={setError}>
+          Crear una contraseña
+        </PedirEnlace>
+      </div>
+    )
+  }
+
+  return (
+    <form onSubmit={enviar} noValidate className="space-y-4">
+      {cabecera}
+      {paso === 'correo' ? (
         <Casillero
+          key="correo"
           icono={<Mail className="size-5" aria-hidden />}
           etiqueta="Tu correo"
           type="email"
@@ -172,48 +193,29 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: (avis
           onChange={(e) => setCorreo(e.target.value.slice(0, 120))}
           autoFocus
         />
-      )}
-      {paso === 'crear' && (
-        <Casillero
-          icono={<UserRound className="size-5" aria-hidden />}
-          etiqueta="Tu nombre"
-          autoComplete="name"
-          placeholder="Tu nombre"
-          value={nombre}
-          onChange={(e) => setNombre(e.target.value.slice(0, 60))}
-          autoFocus={!nombre}
-        />
-      )}
-      {paso !== 'correo' && (
+      ) : (
         <>
           {/* Para que el celular guarde la contraseña junto al correo correcto. */}
           <input type="email" name="email" autoComplete="username" value={correo.trim()} readOnly hidden />
           <CasilleroClave
-            etiqueta={paso === 'crear' ? 'Elige una contraseña, de 8 o más' : 'Tu contraseña'}
-            placeholder={paso === 'crear' ? 'Contraseña (8 o más)' : 'Tu contraseña'}
-            autoComplete={paso === 'crear' ? 'new-password' : 'current-password'}
+            etiqueta="Tu contraseña"
+            placeholder="Tu contraseña"
+            autoComplete="current-password"
             value={clave}
             onChange={(e) => setClave(e.target.value.slice(0, 100))}
-            autoFocus={paso === 'entrar' || Boolean(nombre)}
+            autoFocus
           />
         </>
       )}
 
       <Button full type="submit" disabled={enviando}>
-        {enviando ? 'Un momento…' : paso === 'correo' ? 'Continuar' : paso === 'entrar' ? 'Entrar' : 'Crear cuenta'}
+        {enviando ? 'Un momento…' : paso === 'correo' ? 'Continuar' : 'Entrar'}
       </Button>
 
-      {paso === 'entrar' && entrada.recuperar && enlace === 'listo' && (
-        <p role="status" className="rounded-2xl bg-brand-soft p-3 text-center text-sm font-bold text-brand-dark">
-          Te mandamos un enlace a tu correo. Si no llega, revisa Spam.
-        </p>
-      )}
-      {paso === 'entrar' && entrada.recuperar && enlace !== 'listo' && (
-        <p className="text-center text-sm">
-          <button type="button" onClick={() => void pedirEnlace()} disabled={enlace === 'mandando'} className={ENLACE}>
-            {enlace === 'mandando' ? 'Mandando…' : '¿Olvidaste tu contraseña?'}
-          </button>
-        </p>
+      {paso === 'entrar' && entrada.recuperar && (
+        <PedirEnlace correo={correo} onError={setError}>
+          ¿Olvidaste tu contraseña?
+        </PedirEnlace>
       )}
       {/* Sin servicio de correo, el equipo da una provisoria por WhatsApp. */}
       {paso === 'entrar' && !entrada.recuperar && WHATSAPP_CASERITA && (
@@ -230,8 +232,9 @@ function ConCorreo({ onListo, onVolver }: { onListo: () => void; onVolver: (avis
 /**
  * Los botones para entrar con Google, Facebook, Apple o el correo. Solo salen los que están
  * encendidos en el servidor. `sinCuenta` agrega el camino de siempre: reservar con nombre y celular.
+ * `onListo` recibe la cuenta: si no está completa, quien lo usa muestra `CompletarDatos`.
  */
-export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo: () => void; sinCuenta?: () => void }) {
+export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo: (abierta: api.CuentaAbierta) => void; sinCuenta?: () => void }) {
   const { entrada, entrar } = useStore()
   const [abriendo, setAbriendo] = useState<Proveedor | null>(null)
   const [conCorreo, setConCorreo] = useState(false)
@@ -250,7 +253,8 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo
     if (encierra) return setError(`Desde ${encierra}, Google no deja entrar. Toca ⋯ arriba y elige «Abrir en el navegador», o sigue con tu correo.`)
     setAbriendo(p)
     try {
-      if (await entrar(p)) return onListo()
+      const abierta = await entrar(p)
+      if (abierta) return onListo(abierta)
     } catch (e) {
       setError(mensajeDe(e, 'No pudimos iniciar tu sesión. Inténtalo de nuevo.'))
     }
@@ -332,11 +336,25 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo
   )
 }
 
+/** La primera vez que entra: revisa su nombre, agrega lo que quiera y, si entró con Google, puede poner una contraseña. */
+export function CompletarDatos({ abierta, onListo }: { abierta: api.CuentaAbierta; onListo: () => void }) {
+  return (
+    <FormularioDatos
+      inicio={{ ...abierta, telefono: abierta.telefono || datosCliente().telefono }}
+      clave={abierta.contrasena === 'puede' ? 'opcional' : undefined}
+      correo={abierta.correo}
+      boton="Guardar y continuar"
+      onListo={onListo}
+    />
+  )
+}
+
 /** La misma pantalla, sola: para entrar desde el perfil o desde la barra de arriba. */
 export default function HojaIngreso({ onCerrar }: { onCerrar: () => void }) {
+  const [abierta, setAbierta] = useState<api.CuentaAbierta | null>(null)
   return (
-    <Hoja titulo="Inicia sesión" onCerrar={onCerrar}>
-      {(cerrar) => <Ingreso onListo={cerrar} />}
+    <Hoja titulo={abierta ? 'Tus datos' : 'Inicia sesión'} onCerrar={onCerrar}>
+      {(cerrar) => (abierta ? <CompletarDatos abierta={abierta} onListo={cerrar} /> : <Ingreso onListo={(a) => (a.completo ? cerrar() : setAbierta(a))} />)}
     </Hoja>
   )
 }

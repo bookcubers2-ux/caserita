@@ -23,7 +23,7 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeE
 import { q, uno, type Fila } from './db.js'
 import { codigoNuevo, prepararEsquema } from './esquema.js'
 import { enviar as enviarAviso, llavePublica, suscripcionValida, type Aviso, type Suscripcion } from './avisos.js'
-import { armarCorreo, correoActivo, mandarCorreo } from './correo.js'
+import { armarCorreo, bienvenida, correoActivo, mandarCorreo } from './correo.js'
 import { PLANTILLA_POR_CATEGORIA } from '../src/data/seed.js'
 import {
   COMISION_PCT, ERROR_PRECIO, ERROR_PRECIO_NORMAL, MAX_POR_PEDIDO, precioNormalValido, precioValido,
@@ -322,6 +322,64 @@ async function clienteDe(p: Peticion, datos?: { nombre?: unknown; telefono?: unk
   return id
 }
 
+/** 'AAAA-MM-DD' de un día que existe, entre 1900 y hoy. '' = no la quiso decir. */
+function nacimientoDe(texto: unknown): string {
+  const fecha = typeof texto === 'string' ? texto.trim() : ''
+  if (!fecha) return ''
+  const dia = /^(19|20)\d\d-\d\d-\d\d$/.test(fecha) ? Date.parse(`${fecha}T00:00:00Z`) : NaN
+  if (Number.isNaN(dia) || new Date(dia).toISOString().slice(0, 10) !== fecha || dia > Date.now()) throw new ErrorHttp(400, 'Revisa tu fecha de nacimiento')
+  return fecha
+}
+
+interface Persona {
+  nombres: string
+  apellidos: string
+  nacimiento: string
+  telefono: string
+}
+
+/** Lo que la persona escribió en «Tus datos». Nombre y apellido van siempre; lo demás, si quiere. */
+function personaDe(d: Record<string, unknown>): Persona {
+  const limpio = (x: unknown) => (typeof x === 'string' ? x.trim().replace(/\s+/g, ' ').slice(0, 30) : '')
+  const nombres = limpio(d.nombres)
+  const apellidos = limpio(d.apellidos)
+  if (nombres.length < 2) throw new ErrorHttp(400, 'Escribe tu nombre')
+  if (apellidos.length < 2) throw new ErrorHttp(400, 'Escribe tu apellido')
+  const telefono = limpio(d.telefono)
+  return { nombres, apellidos, nacimiento: nacimientoDe(d.nacimiento), telefono: celularDe(telefono) ?? telefono }
+}
+
+const guardarPersona = (clienteId: string, x: Persona) =>
+  q('UPDATE clientes SET nombre = $2, apellido = $3, nacimiento = $4, telefono = $5, completo_en = $6 WHERE id = $1', [
+    clienteId, `${x.nombres} ${x.apellidos}`, x.apellidos, x.nacimiento, x.telefono, Date.now(),
+  ])
+
+/**
+ * Sus datos, como los muestra la app. `contrasena`: 'tiene', 'puede' (entró con un correo ya
+ * confirmado y puede ponerle una) o 'no' (sin cuenta).
+ */
+async function datosDe(clienteId: string) {
+  const c = await uno<{ nombre: string; apellido: string; nacimiento: string; telefono: string; completo_en: number | string; tiene: boolean; puede: boolean }>(
+    `SELECT nombre, apellido, nacimiento, telefono, completo_en,
+            EXISTS (SELECT 1 FROM cuentas WHERE cliente_id = $1 AND proveedor = 'correo' AND clave <> '') AS tiene,
+            EXISTS (SELECT 1 FROM cuentas WHERE cliente_id = $1 AND proveedor <> 'correo' AND verificado AND correo <> '') AS puede
+     FROM clientes WHERE id = $1`,
+    [clienteId],
+  )
+  const nombre = c?.nombre ?? ''
+  // Si al reservar escribió otro nombre, el apellido guardado ya no le corresponde.
+  const separado = Boolean(c?.apellido) && nombre.endsWith(` ${c!.apellido}`)
+  return {
+    nombre,
+    nombres: separado ? nombre.slice(0, -c!.apellido.length - 1) : nombre,
+    apellidos: separado ? c!.apellido : '',
+    nacimiento: c?.nacimiento ?? '',
+    telefono: c?.telefono ?? '',
+    completo: Number(c?.completo_en ?? 0) > 0,
+    contrasena: c?.tiene ? 'tiene' : c?.puede ? 'puede' : 'no',
+  }
+}
+
 /**
  * Entra con Google, Facebook o Apple. La primera vez, la cuenta se queda con lo que este navegador
  * ya había reservado; las siguientes, en cualquier celular, la app recibe el mismo cliente y ve
@@ -334,7 +392,7 @@ async function entrar(p: Peticion): Promise<Respuesta> {
   const navegador = await clienteDe(p)
   const persona = await verificar(proveedor, String(d.credencial ?? ''), typeof d.nombre === 'string' ? d.nombre : '')
   if (!persona) throw new ErrorHttp(401, 'No pudimos confirmar tu cuenta. Inténtalo de nuevo')
-  return abrirCuenta(navegador, proveedor, persona)
+  return abrirCuenta(navegador, proveedor, persona, undefined, conexion(p, 'bienvenida'))
 }
 
 /**
@@ -345,8 +403,9 @@ async function entrar(p: Peticion): Promise<Respuesta> {
 async function abrirCuenta(
   navegador: string,
   proveedor: string,
-  persona: { sub: string; nombre: string; correo: string; verificado?: boolean },
+  persona: { sub: string; nombre: string; nombres?: string; apellidos?: string; correo: string; verificado?: boolean },
   claveNueva?: string,
+  red = navegador,
 ): Promise<Respuesta> {
   const ahora = Date.now()
   const deOtraCuenta = async () => Boolean(await uno('SELECT 1 AS x FROM cuentas WHERE cliente_id = $1 LIMIT 1', [navegador]))
@@ -354,6 +413,7 @@ async function abrirCuenta(
   const yaExiste = () => new ErrorHttp(409, 'Ya hay una cuenta con ese correo. Entra con tu contraseña')
   if (cuenta && claveNueva) throw yaExiste()
   let clienteId = cuenta?.cliente_id
+  let saludo: Promise<unknown> | undefined
   // Una persona, una cuenta: si Google confirma un correo que ya tiene cuenta con contraseña, entra a
   // esa misma. La contraseña se puso sin confirmar el correo, así que deja de valer: nadie que la
   // haya creado con un correo ajeno puede entrar después a ver los pedidos del dueño.
@@ -385,17 +445,35 @@ async function abrirCuenta(
     )
     // Dos personas creando el mismo correo a la vez: la segunda no entra a la cuenta de la primera.
     if (claveNueva && creada.length === 0) throw yaExiste()
+    if (creada.length > 0 && (claveNueva || persona.verificado)) saludo = darBienvenida(red, persona.correo)
     // Dos toques a la vez: vale la que entró primero.
     clienteId = (await uno<{ cliente_id: string }>('SELECT cliente_id FROM cuentas WHERE proveedor = $1 AND sub = $2', [proveedor, persona.sub]))!.cliente_id
   }
   // Apple dice el nombre solo la primera vez: después se conserva el que ya se guardó.
   const nombre = persona.nombre || cuenta?.nombre || ''
-  await q('UPDATE cuentas SET nombre = $3, correo = CASE WHEN $4 = \'\' THEN correo ELSE $4 END, vista_en = $5 WHERE proveedor = $1 AND sub = $2', [
-    proveedor, persona.sub, nombre, persona.correo, ahora,
+  await q('UPDATE cuentas SET nombre = $3, correo = CASE WHEN $4 = \'\' THEN correo ELSE $4 END, verificado = CASE WHEN $4 = \'\' THEN verificado ELSE $6 END, vista_en = $5 WHERE proveedor = $1 AND sub = $2', [
+    proveedor, persona.sub, nombre, persona.correo, ahora, persona.verificado === true,
   ])
   await q(`UPDATE clientes SET nombre = $2 WHERE id = $1 AND nombre = '' AND $2 <> ''`, [clienteId, nombre])
-  const c = await uno<{ nombre: string; telefono: string }>('SELECT nombre, telefono FROM clientes WHERE id = $1', [clienteId])
-  return ok({ clienteId, proveedor, nombre: c?.nombre || nombre, telefono: c?.telefono ?? '', correo: persona.correo })
+  const datos = await datosDe(clienteId)
+  // La primera vez, el formulario sale con el nombre y el apellido como los tiene Google: se pueden cambiar.
+  const deGoogle = !datos.completo && persona.nombres && persona.apellidos && datos.nombre === persona.nombre
+  await saludo
+  return ok({ clienteId, proveedor, correo: persona.correo, ...datos, ...(deGoogle ? { nombres: persona.nombres, apellidos: persona.apellidos } : {}) })
+}
+
+/** Bienvenidas por conexión cada 15 minutos: que nadie use Caserita para llenar bandejas ajenas. */
+const BIENVENIDAS_MAX = 5
+
+/** El correo de bienvenida, una sola vez, al crear la cuenta. Si no sale, la cuenta igual queda creada. */
+async function darBienvenida(quien: string, correo: string): Promise<void> {
+  if (!correoActivo() || !correo) return
+  try {
+    await anotarIntento(quien, BIENVENIDAS_MAX)
+    await mandarCorreo({ para: correo, ...bienvenida(APP_URL()) }, 4000)
+  } catch (e) {
+    console.error('[correo] bienvenida', e)
+  }
 }
 
 async function impacto(clienteId: string) {
@@ -407,12 +485,10 @@ async function impacto(clienteId: string) {
      WHERE r.cliente_id = $1 AND (r.estado = 'entregada' OR (r.estado = 'activa' AND b.cierra_en > $2::bigint))`,
     [clienteId, Date.now()],
   )
-  const c = await uno<{ nombre: string; telefono: string }>('SELECT nombre, telefono FROM clientes WHERE id = $1', [clienteId])
   return {
     id: clienteId,
-    nombre: c?.nombre ?? '',
+    ...(await datosDe(clienteId)),
     ciudad: 'Santa Cruz de la Sierra',
-    telefono: c?.telefono ?? '',
     comidasRescatadas: Number(f?.n ?? 0),
     comidasEsteMes: Number(f?.mes ?? 0),
     kgCO2Evitado: Math.round(Number(f?.kg ?? 0) * 10) / 10,
@@ -887,14 +963,19 @@ async function crearConCorreo(p: Peticion): Promise<Respuesta> {
   const d = cuerpoObj(p)
   const correo = correoDe(d.correo)
   if (!correo) throw new ErrorHttp(400, MAL_CORREO)
-  const nombre = typeof d.nombre === 'string' ? d.nombre.trim().replace(/\s+/g, ' ').slice(0, 60) : ''
+  const persona = 'nombres' in d ? personaDe(d) : null
+  const nombre = persona ? `${persona.nombres} ${persona.apellidos}` : typeof d.nombre === 'string' ? d.nombre.trim().replace(/\s+/g, ' ').slice(0, 60) : ''
   if (nombre.length < 2) throw new ErrorHttp(400, 'Escribe tu nombre')
   const clave = claveDe(d.clave)
   if (!clave) throw new ErrorHttp(400, `Tu contraseña necesita al menos ${CLAVE_MINIMA} letras o números`)
   await anotarIntento(conexion(p, 'correo'), INTENTOS_CORREO)
   const otra = await otraEntrada(correo)
   if (otra) throw entraCon(otra.proveedor)
-  return abrirCuenta(await clienteDe(p), 'correo', { sub: correo, nombre, correo }, await cifrar(clave))
+  const abierta = await abrirCuenta(await clienteDe(p), 'correo', { sub: correo, nombre, correo }, await cifrar(clave), conexion(p, 'bienvenida'))
+  if (!persona) return abierta
+  const { clienteId } = abierta.cuerpo as { clienteId: string }
+  await guardarPersona(clienteId, persona)
+  return ok({ ...(abierta.cuerpo as object), ...(await datosDe(clienteId)) })
 }
 
 async function entrarConCorreo(p: Peticion): Promise<Respuesta> {
@@ -914,10 +995,15 @@ async function entrarConCorreo(p: Peticion): Promise<Respuesta> {
   return abrirCuenta(await clienteDe(p), 'correo', { sub: correo, nombre: '', correo })
 }
 
+/**
+ * Cambia la contraseña. A quien entró con Google le pone la primera: su correo ya está confirmado,
+ * así que desde ahí puede entrar de las dos formas a la misma cuenta.
+ */
 async function cambiarClave(p: Peticion): Promise<Respuesta> {
   const d = cuerpoObj(p)
-  const cuenta = await uno<{ sub: string; clave: string }>('SELECT sub, clave FROM cuentas WHERE proveedor = $1 AND cliente_id = $2', ['correo', await clienteDe(p)])
-  if (!cuenta) throw new ErrorHttp(404, 'Entra con tu correo para cambiar tu contraseña')
+  const clienteId = await clienteDe(p)
+  const cuenta = await uno<{ sub: string; clave: string }>('SELECT sub, clave FROM cuentas WHERE proveedor = $1 AND cliente_id = $2', ['correo', clienteId])
+  if (!cuenta?.clave) return primeraClave(clienteId, d.nueva)
   const nueva = claveDe(d.nueva)
   if (!nueva) throw new ErrorHttp(400, `Tu contraseña nueva necesita al menos ${CLAVE_MINIMA} letras o números`)
   await anotarIntento(porCuenta(cuenta.sub))
@@ -927,6 +1013,33 @@ async function cambiarClave(p: Peticion): Promise<Respuesta> {
   await q('DELETE FROM intentos WHERE quien = $1', [porCuenta(cuenta.sub)])
   return ok({ ok: true })
 }
+
+async function primeraClave(clienteId: string, nueva: unknown): Promise<Respuesta> {
+  const externa = await uno<{ correo: string }>(
+    `SELECT lower(correo) AS correo FROM cuentas WHERE cliente_id = $1 AND proveedor <> 'correo' AND verificado AND correo <> '' ORDER BY creada_en LIMIT 1`,
+    [clienteId],
+  )
+  if (!externa) throw new ErrorHttp(404, 'Entra con tu correo para cambiar tu contraseña')
+  const clave = claveDe(nueva)
+  if (!clave) throw new ErrorHttp(400, `Tu contraseña necesita al menos ${CLAVE_MINIMA} letras o números`)
+  await unirCorreo(externa.correo)
+  // Solo si ese correo es de esta misma cuenta y todavía no tiene contraseña.
+  const puesta = await q(`UPDATE cuentas SET clave = $3 WHERE proveedor = 'correo' AND sub = $1 AND cliente_id = $2 AND clave = '' RETURNING sub`, [
+    externa.correo, clienteId, await cifrar(clave),
+  ])
+  if (puesta.length === 0) throw new ErrorHttp(409, 'Ese correo ya tiene otra cuenta con contraseña. Escríbenos y te ayudamos')
+  return ok({ ok: true })
+}
+
+/** Deja que una cuenta de Google con su correo confirmado también entre con ese correo. Si ya podía, no hace nada. */
+const unirCorreo = (correo: string) =>
+  q(
+    `INSERT INTO cuentas (proveedor, sub, cliente_id, nombre, correo, creada_en, vista_en)
+     SELECT 'correo', $1, cliente_id, nombre, $1, $2, $2 FROM cuentas
+     WHERE proveedor <> 'correo' AND verificado AND lower(correo) = $1 ORDER BY creada_en LIMIT 1
+     ON CONFLICT (proveedor, sub) DO NOTHING`,
+    [correo, Date.now()],
+  )
 
 /**
  * Para quien olvidó su contraseña y escribió por WhatsApp: el equipo le da una provisoria.
@@ -960,13 +1073,15 @@ async function olvidoClave(p: Peticion): Promise<Respuesta> {
   await anotarIntento(`olvido:${correo}`, 3)
   const ahora = Date.now()
   await q('DELETE FROM recuperaciones WHERE vence_en < $1', [ahora - 86_400_000])
-  if (!(await uno('SELECT 1 AS x FROM cuentas WHERE proveedor = $1 AND sub = $2', ['correo', correo]))) {
+  // También quien entra con Google: el enlace llega a su correo y con él se pone su primera contraseña.
+  if (!(await uno(`SELECT 1 AS x FROM cuentas WHERE (proveedor = 'correo' AND sub = $1) OR (proveedor <> 'correo' AND verificado AND lower(correo) = $1) LIMIT 1`, [correo]))) {
     return { status: 204, cuerpo: undefined }
   }
   const token = randomBytes(32).toString('base64url')
   await q('INSERT INTO recuperaciones (token, sub, creada_en, vence_en) VALUES ($1, $2, $3, $4)', [huellaDe(token), correo, ahora, ahora + RECUPERAR_MS])
   // El enlace va después de «#»: esa parte no viaja a ningún servidor ni queda anotada en registros.
   const { html, texto } = armarCorreo({
+    app: APP_URL(),
     titulo: 'Crea tu nueva contraseña',
     texto: 'Toca el botón y elige una contraseña nueva. El enlace sirve por una hora.',
     boton: 'Crear contraseña',
@@ -994,6 +1109,7 @@ async function nuevaClave(p: Peticion): Promise<Respuesta> {
         [huellaDe(token), ahora],
       )
     : []
+  if (usado) await unirCorreo(usado.sub)
   const tieneCuenta = usado && (await uno('SELECT 1 AS x FROM cuentas WHERE proveedor = $1 AND sub = $2', ['correo', usado.sub]))
   if (!usado || !tieneCuenta) throw new ErrorHttp(410, 'Este enlace ya no sirve. Pide otro')
   await q('UPDATE cuentas SET clave = $3 WHERE proveedor = $1 AND sub = $2', ['correo', usado.sub, await cifrar(clave)])
@@ -1020,12 +1136,12 @@ async function borrarCuenta(p: Peticion): Promise<Respuesta> {
     [clienteId],
   )
   if (debemos) throw new ErrorHttp(409, 'Te debemos una devolución. Inténtalo cuando la recibas')
-  for (const { sub } of await q<{ sub: string }>(`SELECT sub FROM cuentas WHERE cliente_id = $1 AND proveedor = 'correo'`, [clienteId])) {
+  for (const { sub } of await q<{ sub: string }>(`SELECT DISTINCT CASE WHEN proveedor = 'correo' THEN sub ELSE lower(correo) END AS sub FROM cuentas WHERE cliente_id = $1`, [clienteId])) {
     await q('DELETE FROM recuperaciones WHERE sub = $1', [sub])
     await q('DELETE FROM intentos WHERE quien = $1 OR quien = $2', [porCuenta(sub), `olvido:${sub}`])
   }
   await q('DELETE FROM cuentas WHERE cliente_id = $1', [clienteId])
-  await q(`UPDATE clientes SET nombre = '', telefono = '' WHERE id = $1`, [clienteId])
+  await q(`UPDATE clientes SET nombre = '', apellido = '', nacimiento = '', telefono = '', completo_en = 0 WHERE id = $1`, [clienteId])
   // Los pedidos quedan para las cuentas con los negocios, sin lo que escribió ni la foto de su pago.
   await q('UPDATE reservas SET nota = NULL, comprobante_file_id = NULL WHERE cliente_id = $1', [clienteId])
   await q('UPDATE avisos SET cliente_id = NULL, novedades = FALSE WHERE cliente_id = $1', [clienteId])
@@ -2441,8 +2557,14 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
   if (a === 'vendedores' && b && c === 'opiniones' && m === 'GET') return opiniones(b)
 
   if (a === 'usuario') {
-    const clienteId = await clienteDe(p, m === 'PUT' ? cuerpoObj(p) : undefined)
-    return ok(await impacto(clienteId))
+    const d = m === 'PUT' ? cuerpoObj(p) : undefined
+    if (d && 'nombres' in d) {
+      const persona = personaDe(d)
+      const id = await clienteDe(p)
+      await guardarPersona(id, persona)
+      return ok(await impacto(id))
+    }
+    return ok(await impacto(await clienteDe(p, d)))
   }
 
   if (a === 'reservas') {

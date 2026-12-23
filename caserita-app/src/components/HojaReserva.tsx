@@ -9,11 +9,12 @@ import { vibrar } from '../lib/compartir'
 import { alcanzaParaQr } from '../lib/horarios'
 import { textoRecojo } from '../lib/producto'
 import { ErrorApi } from '../services/api'
+import type { CuentaAbierta } from '../services/api'
 import { hayQrPara } from '../services/pago'
 import { useStore } from '../store'
 import Foto from './Foto'
 import Hoja from './Hoja'
-import { Ingreso } from './Ingreso'
+import { CompletarDatos, Ingreso } from './Ingreso'
 import { Button, Casillero } from './ui'
 
 const OPCION = 'tap flex min-h-14 items-center rounded-2xl border-2 px-4 py-3 text-left transition-colors'
@@ -30,6 +31,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
   const { reservar, qrAutomatico, entrada, cuenta } = useStore()
   const hayFormas = Object.keys(entrada).length > 0
   const [ingresando, setIngresando] = useState(() => !cuenta && hayFormas && !sigueSinCuenta)
+  const [porCompletar, setPorCompletar] = useState<CuentaAbierta | null>(null)
   const [guardados] = useState(datosCliente)
   const [nombre, setNombre] = useState(guardados.nombre)
   const [telefono, setTelefono] = useState(guardados.telefono)
@@ -68,17 +70,28 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
     }
   }
 
+  /** La cuenta trae el nombre, y el celular si ya lo había dejado antes. */
+  const seguir = () => {
+    const d = datosCliente()
+    setNombre(d.nombre)
+    setTelefono(d.telefono)
+    setPorCompletar(null)
+    setIngresando(false)
+  }
+
+  if (porCompletar) {
+    return (
+      <Hoja titulo="Tus datos" onCerrar={onCerrar}>
+        <CompletarDatos abierta={porCompletar} onListo={seguir} />
+      </Hoja>
+    )
+  }
+
   if (ingresando) {
     return (
       <Hoja titulo="Inicia sesión para reservar" onCerrar={onCerrar}>
         <Ingreso
-          onListo={() => {
-            // La cuenta trae el nombre, y el celular si ya lo había dejado antes.
-            const d = datosCliente()
-            setNombre(d.nombre)
-            setTelefono(d.telefono)
-            setIngresando(false)
-          }}
+          onListo={(a) => (a.completo ? seguir() : setPorCompletar(a))}
           sinCuenta={() => {
             sigueSinCuenta = true
             setIngresando(false)

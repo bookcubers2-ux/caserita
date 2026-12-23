@@ -84,7 +84,7 @@ Encendido el 23 de diciembre de 2026: el dominio está confirmado en Resend y la
 - Resend muestra unos registros DNS. Se agregan en Porkbun, donde está el dominio. Cuando Resend dice **Verified**, ya puede mandar correos desde `avisos@caserita.shop`.
 - Crear una API key con permiso **solo de envío** y ponerla en Vercel como `RESEND_API_KEY`. Redesplegar.
 - Opcional: `CORREO_REMITENTE` cambia el remitente (por defecto `Caserita <avisos@caserita.shop>`).
-- Cómo funciona: el vecino escribe su correo, toca «¿Olvidaste tu contraseña?» y le llega un botón que abre `/nueva-clave`. El enlace sirve una hora y una sola vez; al guardar la contraseña nueva queda adentro. Si ese correo no tiene cuenta, no se manda nada. Tres pedidos por correo cada 15 minutos como mucho.
+- Cómo funciona: el vecino escribe su correo, toca «¿Olvidaste tu contraseña?» y le llega un botón que abre `/nueva-clave`. El enlace sirve una hora y una sola vez; al guardar la contraseña nueva queda adentro. Quien entra con Google también puede pedirlo: así le pone su primera contraseña. Si ese correo no tiene cuenta, no se manda nada. Tres pedidos por correo cada 15 minutos como mucho.
 
 ## Cómo funciona un pedido
 
@@ -135,8 +135,11 @@ La casera ve su propia cuenta en "Lo publicado hoy y mi cuenta".
 ## Cuentas de los vecinos
 
 - Entran con Google o con correo y contraseña, solo cuando van a pedir. Mirar no pide cuenta.
+- La primera vez, la app le pide sus datos: nombre y apellido; fecha de nacimiento y celular son opcionales. Con Google el nombre ya viene escrito y se puede cambiar. Después se editan en Perfil, «Mis datos».
+- Al crearse la cuenta le llega un correo de bienvenida, una sola vez (`bienvenida` en `server/correo.ts`). Como mucho 5 por conexión cada 15 minutos.
+- Quien entró con Google puede ponerle una contraseña a su cuenta, ahí mismo o en Perfil, «Crear contraseña», y entrar de las dos formas. Solo si Google confirmó ese correo.
 - Quien olvidó su contraseña la recupera por correo (punto 6).
-- En Perfil, **Borrar mi cuenta** (o **Borrar mis datos**, si pidió sin cuenta) borra su nombre, su celular, su correo y su cuenta, y apaga sus avisos. Sus pedidos quedan, sin sus datos ni su nota, para las cuentas con los negocios. No deja borrar si tiene un pedido por recoger o si se le debe una devolución.
+- En Perfil, **Borrar mi cuenta** (o **Borrar mis datos**, si pidió sin cuenta) borra su nombre, su celular, su fecha de nacimiento, su correo y su cuenta, y apaga sus avisos. Sus pedidos quedan, sin sus datos ni su nota, para las cuentas con los negocios. No deja borrar si tiene un pedido por recoger o si se le debe una devolución.
 
 ## Para el administrador
 

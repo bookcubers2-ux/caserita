@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronRight, CircleHelp, Download, Heart, KeyRound, ListChecks, LogOut, MapPin, Phone, ScrollText, Share2, Store, UserRound } from 'lucide-react'
+import { ChevronRight, CircleHelp, Download, Heart, KeyRound, ListChecks, LogOut, MapPin, ScrollText, Share2, Store, UserRound } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { cambiarDemo, enDemo } from '../lib/almacen'
 import { enlaceWhatsApp } from '../lib/celular'
@@ -12,10 +12,11 @@ import { useLugar } from '../lugar'
 import { useStore, useUsuario } from '../store'
 import Hoja from '../components/Hoja'
 import { ComoInstalar, FilaAvisos } from '../components/Avisos'
+import FormularioDatos from '../components/FormularioDatos'
 import HojaIngreso from '../components/Ingreso'
 import HojaClave from '../components/HojaClave'
 import Logotipo from '../components/Logotipo'
-import { Button, Casillero, Enlace, GhostButton } from '../components/ui'
+import { Button, Enlace, GhostButton } from '../components/ui'
 
 const OPCION = 'tap flex min-h-14 w-full items-center gap-3 border-b border-border px-4 text-left text-base font-semibold text-ink last:border-b-0 hover:bg-surface'
 
@@ -59,55 +60,22 @@ function Quien() {
   )
 }
 
-/** Nombre y celular para recoger. Se abre aparte, como «Mis datos» en las apps grandes. */
+/** Sus datos: los mismos que se le preguntan al entrar por primera vez. */
 function HojaDatos({ onCerrar }: { onCerrar: () => void }) {
-  const { mostrarToast, guardarUsuario } = useStore()
+  const { mostrarToast } = useStore()
   const usuario = useUsuario()
-  const [nombre, setNombre] = useState(usuario.nombre)
-  const [telefono, setTelefono] = useState(usuario.telefono)
-  const [guardando, setGuardando] = useState(false)
-
   return (
     <Hoja titulo="Mis datos" onCerrar={onCerrar}>
-      {(cerrar) => {
-        const guardar = async (e: React.FormEvent) => {
-          e.preventDefault()
-          setGuardando(true)
-          try {
-            await guardarUsuario({ nombre: nombre.trim(), telefono: telefono.trim() })
+      {(cerrar) => (
+        <FormularioDatos
+          inicio={usuario}
+          boton="Guardar"
+          onListo={() => {
             mostrarToast('Datos guardados')
             cerrar()
-          } catch {
-            // el aviso ya salió
-            setGuardando(false)
-          }
-        }
-        return (
-          <form onSubmit={guardar} className="space-y-3 pb-2">
-            <Casillero
-              icono={<UserRound className="size-5" aria-hidden />}
-              etiqueta="Tu nombre"
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value.slice(0, 60))}
-              placeholder="Tu nombre"
-              autoComplete="name"
-            />
-            <Casillero
-              icono={<Phone className="size-5" aria-hidden />}
-              etiqueta="Tu celular"
-              value={telefono}
-              onChange={(e) => setTelefono(e.target.value.slice(0, 30))}
-              placeholder="Tu celular"
-              inputMode="tel"
-              autoComplete="tel"
-            />
-            <p className="text-sm text-muted-foreground">Los ve el negocio que te entrega.</p>
-            <Button full type="submit" disabled={guardando}>
-              {guardando ? 'Guardando…' : 'Guardar'}
-            </Button>
-          </form>
-        )
-      }}
+          }}
+        />
+      )}
     </Hoja>
   )
 }
@@ -140,7 +108,7 @@ function HojaBorrar({ onCerrar }: { onCerrar: () => void }) {
     <Hoja titulo={cuenta ? '¿Borrar tu cuenta?' : '¿Borrar tus datos?'} onCerrar={onCerrar}>
       <div className="space-y-4">
         <p className="text-base text-ink">
-          {cuenta ? 'Se borran tu nombre, tu celular y tu correo.' : 'Se borran tu nombre y tu celular.'} No se puede deshacer.
+          {cuenta ? 'Se borran tus datos y tu correo.' : 'Se borran tu nombre y tu celular.'} No se puede deshacer.
         </p>
         {error && (
           <p role="alert" className="rounded-2xl bg-ambar-soft p-3 text-sm font-bold text-ambar-ink">
@@ -262,9 +230,9 @@ export default function Perfil() {
                 <Opcion icono={<Download className="size-5" aria-hidden />}>Instalar la app</Opcion>
               </button>
             )}
-            {cuenta?.proveedor === 'correo' && (
+            {cuenta && usuario.contrasena !== 'no' && (
               <button type="button" onClick={() => setCambiandoClave(true)} className={OPCION}>
-                <Opcion icono={<KeyRound className="size-5" aria-hidden />}>Cambiar mi contraseña</Opcion>
+                <Opcion icono={<KeyRound className="size-5" aria-hidden />}>{usuario.contrasena === 'tiene' ? 'Cambiar mi contraseña' : 'Crear contraseña'}</Opcion>
               </button>
             )}
             {cuenta && (

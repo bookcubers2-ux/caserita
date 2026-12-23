@@ -5,6 +5,7 @@ import type {
   MetodoPago,
   MiCuenta,
   CambioPublicacion,
+  DatosPersona,
   NuevaPublicacion,
   Publicacion,
   ReservaConBolsa,
@@ -18,7 +19,7 @@ import { datosCliente, fijarClienteId, guardarDatosCliente, olvidarCliente } fro
 import { borrarCuenta, Cancelado, cuentaGuardada, guardarCuenta, pedirCredencial } from './lib/cuenta'
 import type { Cuenta, Entrada, Proveedor } from './lib/cuenta'
 
-export type DatosCorreo = { correo: string; clave: string; nombre?: string }
+export type DatosCorreo = { correo: string; clave: string; datos?: DatosPersona }
 
 const CLAVE_SESION = 'sesion-vendedor'
 
@@ -50,10 +51,10 @@ interface Store {
   entrada: Entrada
   /** La cuenta con la que entró. Null = mira y reserva sin cuenta. */
   cuenta: Cuenta | null
-  /** Abre la ventana de Google, Facebook o Apple. false = la cerró sin entrar. Si falla, lanza el error. */
-  entrar: (proveedor: Proveedor) => Promise<boolean>
-  /** Crea la cuenta o entra con correo y contraseña. Si falla, lanza el error con el aviso para mostrar. */
-  entrarConCorreo: (modo: 'crear' | 'entrar', datos: DatosCorreo) => Promise<void>
+  /** Abre la ventana de Google, Facebook o Apple. null = la cerró sin entrar. Si falla, lanza el error. */
+  entrar: (proveedor: Proveedor) => Promise<api.CuentaAbierta | null>
+  /** Con `datos` crea la cuenta; sin ellos, entra. Si falla, lanza el error con el aviso para mostrar. */
+  entrarConCorreo: (d: DatosCorreo) => Promise<api.CuentaAbierta>
   /** Desde el enlace del correo: contraseña nueva y queda adentro. Si el enlace venció, lanza el error. */
   entrarConEnlace: (token: string, clave: string) => Promise<void>
   salir: () => Promise<void>
@@ -61,6 +62,8 @@ interface Store {
   borrarMiCuenta: () => Promise<void>
   usuario: Usuario | null
   guardarUsuario: (d: { nombre: string; telefono: string }) => Promise<void>
+  /** Guarda «Tus datos». Si falla, lanza el error: el formulario lo muestra. */
+  guardarPersona: (d: DatosPersona) => Promise<void>
   bolsas: BolsaConVendedor[]
   reservas: ReservaConBolsa[]
   reservaPorId: (id?: string) => ReservaConBolsa | undefined
@@ -100,6 +103,11 @@ const Ctx = createContext<Store | null>(null)
 const USUARIO_VACIO: Usuario = {
   id: '',
   nombre: '',
+  nombres: '',
+  apellidos: '',
+  nacimiento: '',
+  completo: false,
+  contrasena: 'no',
   ciudad: 'Santa Cruz de la Sierra',
   telefono: '',
   comidasRescatadas: 0,
@@ -289,18 +297,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const c = api.modoDemo ? { credencial: 'ejemplo' } : await pedirCredencial(proveedor, entrada[proveedor] ?? '')
         abierta = await api.entrarCon(proveedor, c.credencial, c.nombre)
       } catch (e) {
-        if (e instanceof Cancelado) return false
+        if (e instanceof Cancelado) return null
         throw e
       }
       await abrirSesion(abierta)
-      return true
+      return abierta
     },
     [entrada, abrirSesion],
   )
 
   const entrarConCorreo = useCallback(
-    async (modo: 'crear' | 'entrar', { correo, clave, nombre }: DatosCorreo) => {
-      await abrirSesion(modo === 'crear' ? await api.crearConCorreo(correo, clave, nombre ?? '') : await api.entrarConCorreo(correo, clave))
+    async ({ correo, clave, datos }: DatosCorreo) => {
+      const abierta = datos ? await api.crearConCorreo(correo, clave, datos) : await api.entrarConCorreo(correo, clave)
+      await abrirSesion(abierta)
+      return abierta
     },
     [abrirSesion],
   )
@@ -369,6 +379,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         guardarDatosCliente(d)
         await hacer(() => api.actualizarUsuario(d))
       },
+      guardarPersona: async (d: DatosPersona) => {
+        await hacer(() => api.actualizarPersona(d), false)
+        guardarDatosCliente({ nombre: `${d.nombres} ${d.apellidos}`, telefono: d.telefono })
+      },
       publicar: (datos: NuevaPublicacion) => hacer(() => api.crearPublicacion(datos)),
       cambiarPublicacion: (id: string, cambio: CambioPublicacion) => hacer(() => api.cambiarPublicacion(id, cambio)),
       entregarPedido: (id: string, enEfectivo?: boolean) => hacer(() => api.entregarPedido(id, enEfectivo)),
@@ -408,7 +422,10 @@ export function useStore(): Store {
 // eslint-disable-next-line react-refresh/only-export-components
 export function useUsuario(): Usuario {
   const u = useStore().usuario
-  return u ?? { ...USUARIO_VACIO, ...datosCliente() }
+  // La copia que guardó una versión anterior de la app no trae los datos nuevos.
+  if (u) return { ...USUARIO_VACIO, ...u, nombres: u.nombres ?? u.nombre }
+  const guardados = datosCliente()
+  return { ...USUARIO_VACIO, ...guardados, nombres: guardados.nombre }
 }
 
 /** Cada cuánto se actualiza la comida a la venta mientras alguien la mira: se agota y cierra a su hora. */

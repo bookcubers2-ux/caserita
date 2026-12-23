@@ -160,6 +160,15 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
   await run(`CREATE INDEX IF NOT EXISTS idx_cuentas_cliente ON cuentas(cliente_id)`)
   // Solo las cuentas de correo tienen contraseña, y nunca se guarda ella: se guarda su huella.
   await run(`ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS clave TEXT NOT NULL DEFAULT ''`)
+  // El servicio confirmó que el correo es suyo: solo entonces se le puede poner contraseña a esa cuenta.
+  // Google es el dueño de las direcciones de Gmail, así que las que ya estaban cuentan como confirmadas.
+  await run(`ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS verificado BOOLEAN NOT NULL DEFAULT FALSE`)
+  await run(`UPDATE cuentas SET verificado = TRUE WHERE proveedor = 'google' AND NOT verificado AND lower(correo) LIKE '%@gmail.com'`)
+  // clientes.nombre es el nombre completo, el que ve el negocio. El apellido va aparte para poder editarlo.
+  // nacimiento = 'AAAA-MM-DD' o vacío. completo_en = cuándo confirmó sus datos (0 = todavía se le preguntan).
+  await run(`ALTER TABLE clientes ADD COLUMN IF NOT EXISTS apellido TEXT NOT NULL DEFAULT ''`)
+  await run(`ALTER TABLE clientes ADD COLUMN IF NOT EXISTS nacimiento TEXT NOT NULL DEFAULT ''`)
+  await run(`ALTER TABLE clientes ADD COLUMN IF NOT EXISTS completo_en BIGINT NOT NULL DEFAULT 0`)
   // Códigos equivocados de los últimos minutos, para frenar a quien los prueba uno por uno.
   await run(`CREATE TABLE IF NOT EXISTS intentos (quien TEXT NOT NULL, creado_en BIGINT NOT NULL)`)
   // Celulares que pidieron avisos: de sus pedidos (cliente_id), de cuando haya comida (novedades)

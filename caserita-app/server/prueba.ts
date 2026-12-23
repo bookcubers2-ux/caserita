@@ -1207,6 +1207,11 @@ espera(!(await entrada26()).recuperar && (await correo26('olvido', { correo: 'ol
 process.env.RESEND_API_KEY = 're_prueba'
 espera((await entrada26()).recuperar === 'si', 'con Resend, «¿Olvidaste tu contraseña?» manda un correo')
 const olga = (await correo26('crear', { correo: 'olga@correo.prueba', clave: 'tamarindo26', nombre: 'Olga' }, 'nav-olga-1')).cuerpo as Abierta
+espera(
+  correos.length === 1 && correos[0].to.join() === 'olga@correo.prueba' && correos[0].subject === 'Te damos la bienvenida a Caserita' && !correos[0].html.includes('Olga'),
+  'al crear la cuenta le llega la bienvenida, sin nada que haya escrito la persona',
+)
+correos.length = 0
 espera((await correo26('olvido', { correo: 'olga@' })).status === 400, 'un correo mal escrito no se acepta')
 espera((await correo26('olvido', { correo: 'nadie26@correo.prueba' })).status === 204 && correos.length === 0, 'a un correo sin cuenta no se le manda nada')
 for (let i = 0; i < 10; i++) await correo26('entrar', { correo: 'olga@correo.prueba', clave: `adivina${i}xx` }, 'nav-ladron-26', { 'x-real-ip': '10.0.0.226' })
@@ -1246,8 +1251,93 @@ resendCaido = false
 globalThis.fetch = fetchSinResend
 delete process.env.RESEND_API_KEY
 
-console.log('27. borrar mi cuenta')
+console.log('26b. sus datos, y contraseña para quien entra con Google')
 const { q: consulta } = await import('./db.js')
+{
+  type Datos = { clienteId: string; nombre: string; nombres: string; apellidos: string; nacimiento: string; telefono: string; completo: boolean; contrasena: string }
+  const red = { 'x-real-ip': '10.0.0.126' }
+  const como = (navegador: string) => ({ 'x-cliente-id': navegador, ...red })
+  const correo = (paso: string, datos: Record<string, unknown>, navegador: string) => api('POST', `/correo/${paso}`, datos, como(navegador))
+  const google = async (credencial: string, navegador: string) => (await api('POST', '/entrar', { proveedor: 'google', credencial }, como(navegador))).cuerpo as Datos
+  const personas: Record<string, Record<string, unknown>> = {
+    'g-books': { sub: '701', name: 'Book Cubers', given_name: 'Book', family_name: 'Cubers', email: 'Books@Correo.Prueba', email_verified: true },
+    'g-sinconfirmar': { sub: '702', name: 'Sin Confirmar', email: 'sinconfirmar@correo.prueba', email_verified: false },
+    'g-rita': { sub: '703', name: 'Rita', email: 'rita@correo.prueba', email_verified: true },
+  }
+  const cartas: Carta[] = []
+  const antes = globalThis.fetch
+  process.env.GOOGLE_CLIENT_ID = 'id-google'
+  process.env.RESEND_API_KEY = 're_prueba'
+  globalThis.fetch = (async (entradaUrl: string, init: RequestInit = {}) => {
+    const url = new URL(String(entradaUrl))
+    if (url.hostname === 'api.resend.com') {
+      cartas.push(JSON.parse(String(init.body)) as Carta)
+      return responder({ id: 'correo' })
+    }
+    const g = personas[url.searchParams.get('access_token') ?? (new Headers(init.headers).get('authorization') ?? '').replace('Bearer ', '')]
+    if (url.hostname === 'oauth2.googleapis.com') return g ? responder({ aud: 'id-google', sub: g.sub }) : responder({}, 400)
+    if (url.hostname === 'www.googleapis.com') return g ? responder(g) : responder({}, 401)
+    return antes(entradaUrl, init)
+  }) as typeof fetch
+
+  const books = await google('g-books', 'nav-books-1')
+  espera(!books.completo && books.nombres === 'Book' && books.apellidos === 'Cubers' && books.contrasena === 'puede', 'entra con Google por primera vez: faltan sus datos, con el nombre ya escrito, y puede poner contraseña')
+  espera(cartas.length === 1 && cartas[0].to.join() === 'Books@Correo.Prueba' && cartas[0].subject.includes('bienvenida'), 'y le llega la bienvenida')
+  await google('g-books', 'nav-books-2')
+  espera(cartas.length === 1, 'la segunda vez que entra ya no')
+  const guardar = (datos: Record<string, unknown>, navegador = 'nav-books-1') => api('PUT', '/usuario', datos, como(navegador))
+  const bien = { nombres: ' Cristhian  Mathias ', apellidos: 'Vargas', nacimiento: '2001-02-28', telefono: '+591 700 12345' }
+  espera((await guardar({ ...bien, nombres: 'C' })).status === 400 && (await guardar({ ...bien, apellidos: '' })).status === 400, 'nombre y apellido van siempre')
+  const malas = await Promise.all(['2001-02-30', '28/02/2001', '1850-01-01', '2090-01-01'].map((nacimiento) => guardar({ ...bien, nacimiento })))
+  espera(malas.every((x) => x.status === 400), 'una fecha que no existe, del futuro o mal escrita no se guarda')
+  const u = (await guardar(bien)).cuerpo as Datos
+  espera(u.nombre === 'Cristhian Mathias Vargas' && u.nombres === 'Cristhian Mathias' && u.apellidos === 'Vargas' && u.nacimiento === '2001-02-28' && u.telefono === '70012345' && u.completo, 'guarda lo que él escribe, no lo que dice Google')
+  const otraVez = await google('g-books', 'nav-books-3')
+  espera(otraVez.completo && otraVez.nombre === 'Cristhian Mathias Vargas' && otraVez.apellidos === 'Vargas', 'al volver a entrar con Google se conserva y ya no se le pregunta')
+  espera((await guardar({ ...bien, nacimiento: '', telefono: '' })).status === 200, 'la fecha y el celular son opcionales')
+
+  espera((await correo('clave', { nueva: 'corta' }, 'nav-books-1')).status === 400, 'su contraseña necesita 8 o más')
+  espera((await correo('clave', { nueva: 'chirimoya26' }, 'nav-books-1')).status === 200, 'pone su primera contraseña')
+  const conClave = await correo('entrar', { correo: 'books@correo.prueba', clave: 'chirimoya26' }, 'nav-books-4')
+  espera(conClave.status === 200 && (conClave.cuerpo as Datos).clienteId === books.clienteId && (conClave.cuerpo as Datos).contrasena === 'tiene', 'y entra con su correo y contraseña a la misma cuenta')
+  espera((await google('g-books', 'nav-books-5')).clienteId === books.clienteId && (await correo('entrar', { correo: 'books@correo.prueba', clave: 'chirimoya26' }, 'nav-books-6')).status === 200, 'Google sigue sirviendo, y no le borra la contraseña')
+  espera((await correo('clave', { nueva: 'otra-clave-2' }, 'nav-books-1')).status === 401, 'para cambiarla después sí hace falta la de ahora')
+
+  const dudosa = await google('g-sinconfirmar', 'nav-dudosa-1')
+  espera(dudosa.contrasena === 'no' && (await correo('clave', { nueva: 'chirimoya26' }, 'nav-dudosa-1')).status === 404 && cartas.length === 1, 'si Google no confirmó el correo: ni contraseña ni bienvenida')
+  espera((await correo('olvido', { correo: 'sinconfirmar@correo.prueba' }, 'nav-x-26b')).status === 204 && cartas.length === 1, 'ni enlace')
+
+  const rita = await google('g-rita', 'nav-rita-1')
+  espera((await correo('olvido', { correo: 'Rita@correo.prueba' }, 'nav-rita-2')).status === 204 && cartas.length === 3, 'quien solo entró con Google también puede pedir el enlace')
+  const token = /nueva-clave#([\w-]+)/.exec(cartas.at(-1)?.html ?? '')?.[1] ?? ''
+  const nueva = await correo('nueva', { token, clave: 'maracuya26' }, 'nav-rita-2')
+  espera(nueva.status === 200 && (nueva.cuerpo as Datos).clienteId === rita.clienteId, 'con él pone su contraseña y queda en su misma cuenta')
+  espera((await correo('entrar', { correo: 'rita@correo.prueba', clave: 'maracuya26' }, 'nav-rita-3')).status === 200, 'y entra con ella')
+
+  // Un correo con contraseña creado por otro no se puede pisar desde una cuenta de Google.
+  await correo('crear', { correo: 'ajeno@correo.prueba', clave: 'copoazu2026', nombre: 'Ajeno' }, 'nav-ajeno-1')
+  await consulta(`UPDATE cuentas SET correo = 'ajeno@correo.prueba' WHERE proveedor = 'google' AND sub = '702'`)
+  await consulta(`UPDATE cuentas SET verificado = TRUE WHERE proveedor = 'google' AND sub = '702'`)
+  espera((await correo('clave', { nueva: 'chirimoya26' }, dudosa.clienteId)).status === 409, 'no se le cambia la contraseña a la cuenta de otra persona')
+  espera((await correo('entrar', { correo: 'ajeno@correo.prueba', clave: 'copoazu2026' }, 'nav-ajeno-2')).status === 200, 'la de esa persona sigue igual')
+
+  const creada = await correo('crear', { correo: 'tito@correo.prueba', clave: 'guapuru2026', nombres: 'Tito', apellidos: 'Rojas', nacimiento: '1999-12-31', telefono: '70026026' }, 'nav-tito-1')
+  const tito = creada.cuerpo as Datos
+  espera(creada.status === 200 && tito.completo && tito.nombre === 'Tito Rojas' && tito.nacimiento === '1999-12-31' && tito.contrasena === 'tiene', 'con correo se crea de una vez, con todos sus datos')
+  espera((await correo('crear', { correo: 'malo@correo.prueba', clave: 'guapuru2026', nombres: 'Tito', apellidos: 'Rojas', nacimiento: '1999-13-31' }, 'nav-malo-1')).status === 400 && !(await unaFila('SELECT 1 AS x FROM cuentas WHERE sub = $1', ['malo@correo.prueba'])), 'si algo está mal, la cuenta no queda creada a medias')
+  espera((await api('DELETE', '/cuenta', undefined, como('nav-tito-1'))).status === 204, 'borra su cuenta')
+  const vacio = await unaFila<{ nombre: string; apellido: string; nacimiento: string }>('SELECT nombre, apellido, nacimiento FROM clientes WHERE id = $1', ['nav-tito-1'])
+  espera(vacio?.nombre === '' && vacio.apellido === '' && vacio.nacimiento === '', 'y se van también su apellido y su fecha de nacimiento')
+
+  const previas = cartas.length
+  for (let i = 0; i < 6; i++) await api('POST', '/correo/crear', { correo: `masivo${i}@correo.prueba`, clave: 'guapuru2026', nombre: 'Bot' }, { 'x-cliente-id': `nav-masivo-${i}`, 'x-real-ip': '10.0.0.127' })
+  espera(cartas.length - previas === 5 && Boolean(await unaFila('SELECT 1 AS x FROM cuentas WHERE sub = $1', ['masivo5@correo.prueba'])), 'desde una misma conexión salen como mucho 5 bienvenidas cada 15 minutos; la cuenta igual se crea')
+  globalThis.fetch = antes
+  delete process.env.GOOGLE_CLIENT_ID
+  delete process.env.RESEND_API_KEY
+}
+
+console.log('27. borrar mi cuenta')
 const red27 = { 'x-real-ip': '10.0.0.27' }
 const berta = { 'x-cliente-id': 'nav-berta-1', ...red27 }
 espera((await api('POST', '/correo/crear', { correo: 'berta@correo.prueba', clave: 'frambuesa26', nombre: 'Berta' }, berta)).status === 200, 'Berta tiene cuenta')

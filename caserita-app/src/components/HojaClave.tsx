@@ -1,35 +1,42 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import * as api from '../services/api'
-import { useStore } from '../store'
+import { useStore, useUsuario } from '../store'
 import Hoja from './Hoja'
-import { CasilleroClave } from './Ingreso'
+import { CasilleroClave } from './CasilleroClave'
+import { PedirEnlace } from './Ingreso'
 import { Button } from './ui'
 
-/** Cambiar la contraseña de una cuenta de correo. También sirve para dejar la provisoria que dio el equipo. */
+/**
+ * Cambiar la contraseña, o ponerle la primera a quien entró con Google. También sirve para dejar la
+ * provisoria que dio el equipo.
+ */
 export default function HojaClave({ onCerrar }: { onCerrar: () => void }) {
-  const { mostrarToast, cuenta } = useStore()
+  const { mostrarToast, cuenta, entrada, refrescar } = useStore()
+  // Se decide al abrir: al guardarla ya tiene contraseña y el título no tiene que cambiar mientras se cierra.
+  const [tiene] = useState(useUsuario().contrasena === 'tiene')
   const [actual, setActual] = useState('')
   const [nueva, setNueva] = useState('')
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
 
   return (
-    <Hoja titulo="Cambiar mi contraseña" onCerrar={onCerrar}>
+    <Hoja titulo={tiene ? 'Cambiar mi contraseña' : 'Crear contraseña'} onCerrar={onCerrar}>
       {(cerrar) => {
         const enviar = async (e: FormEvent) => {
           e.preventDefault()
           e.stopPropagation()
-          if (!actual) return setError('Escribe tu contraseña de ahora.')
-          if (nueva.length < 8) return setError('Tu contraseña nueva necesita al menos 8 letras o números.')
+          if (tiene && !actual) return setError('Escribe tu contraseña de ahora.')
+          if (nueva.length < 8) return setError('Tu contraseña necesita al menos 8 letras o números.')
           setError('')
           setEnviando(true)
           try {
             await api.cambiarClave(actual, nueva)
-            mostrarToast('Cambiaste tu contraseña')
+            mostrarToast(tiene ? 'Cambiaste tu contraseña' : 'Contraseña creada')
+            void refrescar()
             return cerrar()
           } catch (e) {
-            setError(e instanceof Error && e.message ? e.message : 'No pudimos cambiarla. Inténtalo de nuevo.')
+            setError(e instanceof Error && e.message ? e.message : 'No pudimos guardarla. Inténtalo de nuevo.')
           }
           setEnviando(false)
         }
@@ -42,24 +49,31 @@ export default function HojaClave({ onCerrar }: { onCerrar: () => void }) {
               </p>
             )}
             <input type="email" name="email" autoComplete="username" value={cuenta?.correo ?? ''} readOnly hidden />
-            <CasilleroClave
-              etiqueta="Tu contraseña de ahora"
-              placeholder="Contraseña de ahora"
-              autoComplete="current-password"
-              value={actual}
-              onChange={(e) => setActual(e.target.value.slice(0, 100))}
-              autoFocus
-            />
+            {tiene && (
+              <CasilleroClave
+                etiqueta="Tu contraseña de ahora"
+                placeholder="Contraseña de ahora"
+                autoComplete="current-password"
+                value={actual}
+                onChange={(e) => setActual(e.target.value.slice(0, 100))}
+                autoFocus
+              />
+            )}
             <CasilleroClave
               etiqueta="Tu contraseña nueva"
-              placeholder="Contraseña nueva (8 o más)"
+              placeholder={tiene ? 'Contraseña nueva (8 o más)' : 'Contraseña (8 o más)'}
               autoComplete="new-password"
               value={nueva}
               onChange={(e) => setNueva(e.target.value.slice(0, 100))}
             />
             <Button full type="submit" disabled={enviando}>
-              {enviando ? 'Guardando…' : 'Guardar contraseña nueva'}
+              {enviando ? 'Guardando…' : 'Guardar'}
             </Button>
+            {tiene && entrada.recuperar && cuenta?.correo && (
+              <PedirEnlace correo={cuenta.correo} onError={setError}>
+                ¿Olvidaste tu contraseña?
+              </PedirEnlace>
+            )}
           </form>
         )
       }}

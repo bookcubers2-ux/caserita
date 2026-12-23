@@ -13,20 +13,20 @@ type Punto = [que: string, texto: string]
 const PUNTOS: Punto[] = [
   [
     'Qué guardamos',
-    'Tu nombre, tu celular si lo dejas, y tus pedidos: qué reservaste, en qué negocio, tu código y cómo pagaste. Si entras con Google, también tu nombre, tu correo y el número con el que Google te reconoce; tu contraseña de Google nunca la vemos.',
+    'Tu nombre y apellido, tu celular y tu fecha de nacimiento si los dejas, y tus pedidos: qué reservaste, en qué negocio, tu código y cómo pagaste. Si entras con Google, también tu nombre, tu correo y el número con el que Google te reconoce; tu contraseña de Google nunca la vemos.',
   ],
   [
-    'Si creas tu cuenta con correo',
-    'Guardamos tu correo y tu contraseña cifrada: con ella se puede comprobar que la escribiste bien, pero nadie puede leerla, ni el equipo de Caserita. Si la olvidas, te mandamos a tu correo un enlace para crear otra: sirve una hora y una sola vez.',
+    'Tu correo y tu contraseña',
+    'Al crear tu cuenta te mandamos un correo de bienvenida. Si le pones contraseña, guardamos tu correo y tu contraseña cifrada: con ella se puede comprobar que la escribiste bien, pero nadie puede leerla, ni el equipo de Caserita. Si la olvidas, te mandamos a tu correo un enlace para crear otra: sirve una hora y una sola vez.',
   ],
   ['Para qué', 'Para que el negocio sepa a quién entregarle, para avisarte si algo pasa con tu pedido, para devolverte el dinero si hace falta y para que veas tus pedidos en cualquier celular cuando entras con tu cuenta.'],
-  ['Quién lo ve', 'El negocio que te entrega ve tu nombre, tu celular y tu pedido. El equipo de Caserita ve lo mismo para ayudarte; los avisos de pedidos le llegan al equipo por Telegram.'],
+  ['Quién lo ve', 'El negocio que te entrega ve tu nombre, tu celular y tu pedido. Tu fecha de nacimiento no la ve. El equipo de Caserita ve lo mismo para ayudarte; los avisos de pedidos le llegan al equipo por Telegram.'],
   ['Si pagas con QR', 'Al servicio de cobro solo le mandamos el monto y el número del pedido. Tu nombre y tu celular no salen de Caserita.'],
   ['Tu ubicación', 'Se usa solo en tu celular, para ordenar lo que tienes cerca. No se envía ni se guarda en Caserita.'],
   ['Avisos', 'Si los activas, tu navegador nos da una dirección para enviártelos. Viajan cifrados por el servicio de tu navegador (Google, Apple, Mozilla o Microsoft) y solo tu celular puede leerlos. Los apagas en Perfil cuando quieras.'],
   ['En tu celular', 'Caserita guarda en tu navegador un número que reconoce a tu celular, tu nombre, tus favoritos y lo último que viste, para abrir rápido y funcionar con mala señal. No usamos publicidad ni programas que te sigan por internet.'],
   ['Dónde se guarda', 'En los servidores que Caserita usa para funcionar (Vercel y Neon). Los correos salen por Resend, que solo recibe tu correo y el mensaje. No vendemos tus datos ni se los damos a nadie para publicidad.'],
-  ['Borrar tus datos', 'En Perfil, toca «Borrar mi cuenta»: se borran tu nombre, tu celular, tu correo y tu cuenta. Los pedidos quedan sin tus datos, solo para cuadrar las cuentas con los negocios. También puedes pedirlo por WhatsApp.'],
+  ['Borrar tus datos', 'En Perfil, toca «Borrar mi cuenta»: se borran tu nombre, tu celular, tu fecha de nacimiento, tu correo y tu cuenta. Los pedidos quedan sin tus datos, solo para cuadrar las cuentas con los negocios. También puedes pedirlo por WhatsApp.'],
 ]
 
 export default function Privacidad() {

@@ -156,11 +156,23 @@ export interface CambioPublicacion {
   horario?: string
 }
 
-export interface Usuario {
-  id: string
-  nombre: string
-  ciudad: string
+/** Lo que la persona escribe en «Tus datos». nacimiento = 'AAAA-MM-DD' o vacío. */
+export interface DatosPersona {
+  nombres: string
+  apellidos: string
+  nacimiento: string
   telefono: string
+}
+
+export interface Usuario extends DatosPersona {
+  id: string
+  /** Nombre completo: el que ve el negocio. */
+  nombre: string
+  /** Ya confirmó sus datos. Si no, se le preguntan al entrar. */
+  completo: boolean
+  /** 'puede' = entró con Google y todavía no tiene contraseña de Caserita, pero puede ponerle una. */
+  contrasena: 'tiene' | 'puede' | 'no'
+  ciudad: string
   comidasRescatadas: number
   comidasEsteMes: number
   kgCO2Evitado: number

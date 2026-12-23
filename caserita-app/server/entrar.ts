@@ -18,6 +18,9 @@ export interface Identidad {
   /** El número con el que ese servicio conoce a la persona. No cambia aunque cambie su correo. */
   sub: string
   nombre: string
+  /** El nombre separado, si el servicio lo da así. Solo sirve para dejarlo escrito en el formulario. */
+  nombres?: string
+  apellidos?: string
   correo: string
   /** El servicio confirmó que el correo es suyo. Solo así se une a una cuenta creada con ese correo. */
   verificado?: boolean
@@ -55,7 +58,7 @@ async function conGoogle(credencial: string): Promise<Identidad | null> {
   if (!permiso || texto(permiso.aud) !== IDENTIFICADOR.google() || !texto(permiso.sub)) return null
   const persona = await leer('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { authorization: `Bearer ${credencial}` } })
   if (!persona || texto(persona.sub) !== texto(permiso.sub)) return null
-  return { sub: texto(persona.sub), nombre: texto(persona.name), correo: texto(persona.email), verificado: persona.email_verified === true }
+  return { sub: texto(persona.sub), nombre: texto(persona.name), nombres: texto(persona.given_name), apellidos: texto(persona.family_name), correo: texto(persona.email), verificado: persona.email_verified === true }
 }
 
 /** Facebook: se pregunta de qué app es el permiso y, si es de la nuestra, de quién. */
