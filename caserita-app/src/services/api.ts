@@ -16,10 +16,11 @@ import type {
   Usuario,
   Vendedor,
 } from '../types'
-import { enDemo } from '../lib/almacen'
-import { clienteId } from '../lib/cliente'
+import { borrar, enDemo, guardar, leer } from '../lib/almacen'
+import { clienteId, fijarClienteId } from '../lib/cliente'
 import type { Entrada, Forma, Proveedor } from '../lib/cuenta'
-import { ErrorApi } from './errores'
+import { ErrorApi, fallaDe } from './errores'
+import type { Falla } from './errores'
 
 /**
  * De dónde salen los datos de Caserita:
@@ -35,14 +36,33 @@ export const modoDemo = enDemo || (BASE === '' && !import.meta.env.PROD && impor
 
 const local = modoDemo ? import('./localApi') : null
 
-export { ErrorApi }
+export { ErrorApi, fallaDe }
+export type { Falla }
 
 let tokenVendedor: string | null = null
 export function fijarTokenVendedor(t: string | null) {
   tokenVendedor = t
 }
 
-async function pedir<T>(ruta: string, opciones: RequestInit = {}): Promise<T> {
+/** Con mala señal es mejor decirlo que dejar la pantalla esperando para siempre. Las fotos tardan más en subir. */
+const TOPE_MS = 20_000
+const TOPE_FOTOS_MS = 45_000
+
+const esperar = (ms: number) => new Promise((listo) => setTimeout(listo, ms))
+
+async function llamar(url: string, opciones: RequestInit, tope: number): Promise<Response> {
+  const corte = new AbortController()
+  const reloj = setTimeout(() => corte.abort(), tope)
+  try {
+    return await fetch(url, { ...opciones, signal: corte.signal })
+  } catch {
+    throw new ErrorApi(corte.signal.aborted ? 'Tu señal está muy lenta. Intenta de nuevo' : 'No hay conexión. Revisa tu señal e intenta de nuevo', 0)
+  } finally {
+    clearTimeout(reloj)
+  }
+}
+
+async function pedir<T>(ruta: string, opciones: RequestInit = {}, tope = TOPE_MS): Promise<T> {
   const cabeceras: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Cliente-Id': clienteId(),
@@ -50,16 +70,22 @@ async function pedir<T>(ruta: string, opciones: RequestInit = {}): Promise<T> {
   }
   if (tokenVendedor) cabeceras['X-Vendedor-Token'] = tokenVendedor
 
+  const url = `${BASE}/api${ruta}`
+  const completas = { ...opciones, headers: cabeceras }
+  const empezo = Date.now()
   let res: Response
   try {
-    res = await fetch(`${BASE}/api${ruta}`, { ...opciones, headers: cabeceras })
-  } catch {
-    throw new ErrorApi('No hay conexión. Revisa tu señal e intenta de nuevo', 0)
+    res = await llamar(url, completas, tope)
+  } catch (e) {
+    // Un corte de un segundo es de todos los días en un celular. Consultar otra vez no cambia nada.
+    if (opciones.method || Date.now() - empezo > 5000 || !navigator.onLine) throw e
+    await esperar(700)
+    res = await llamar(url, completas, tope)
   }
 
   if (res.status === 204) return undefined as T
   const cuerpo = await res.json().catch(() => null)
-  if (!res.ok) throw new ErrorApi(cuerpo?.error ?? 'Algo salió mal en el servidor', res.status)
+  if (!res.ok) throw new ErrorApi(cuerpo?.error ?? 'Caserita está con mucha gente. Intenta en un momento', res.status)
   return cuerpo as T
 }
 
@@ -67,6 +93,26 @@ const json = (metodo: string, cuerpo?: unknown): RequestInit => ({
   method: metodo,
   body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
 })
+
+/**
+ * El número de lo que se está intentando hacer. Si la señal se corta y toca de nuevo, o abre la app
+ * otra vez, viaja el mismo número: el servidor sabe que es lo mismo y no lo hace dos veces.
+ */
+const CLAVE_INTENTO = 'intento'
+const INTENTO_MS = 10 * 60_000
+interface Intento {
+  que: string
+  clave: string
+  cuando: number
+}
+
+function claveDeIntento(que: string): string {
+  const antes = leer<Intento | null>(CLAVE_INTENTO, null)
+  if (antes?.que === que && Date.now() - antes.cuando < INTENTO_MS) return antes.clave
+  const clave = `${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(3)).join('-')}`
+  guardar(CLAVE_INTENTO, { que, clave, cuando: Date.now() } satisfies Intento)
+  return clave
+}
 
 /** Las fotos de los negocios se guardan como "/api/fotos/…": al desarrollar, la API vive en otra dirección. */
 export const urlFoto = (src: string) => (src.startsWith('/api/') ? BASE + src : src)
@@ -93,11 +139,17 @@ export interface DatosReserva {
   nombre: string
   telefono: string
   cantidad: number
+  /** El total que está viendo: si el negocio cambió el precio mientras tanto, el servidor avisa en vez de cobrar otro. */
+  total: number
 }
 
 export const crearReserva = async (bolsaId: string, metodoPago: MetodoPago, datos: DatosReserva): Promise<ReservaConBolsa> => {
   if (local) return (await local).crearReserva(bolsaId, metodoPago, datos)
-  const { cobro, ...reserva } = await pedir<ReservaConBolsa & { cobro?: Cobro }>('/reservas', json('POST', { bolsaId, metodoPago, ...datos }))
+  const { cobro, ...reserva } = await pedir<ReservaConBolsa & { cobro?: Cobro }>(
+    '/reservas',
+    json('POST', { bolsaId, metodoPago, ...datos, clave: claveDeIntento(`${bolsaId} ${datos.cantidad} ${metodoPago}`) }),
+  )
+  borrar(CLAVE_INTENTO)
   if (cobro?.qr) cobros.set(reserva.id, { cobro, en: Date.now() })
   return reserva
 }
@@ -124,7 +176,7 @@ export function prepararQr(bolsaId: string, cantidad: number): void {
 export const subirComprobante = async (id: string, imagen: string) =>
   local
     ? (await local).subirComprobante(id)
-    : pedir<ReservaConBolsa>(`/reservas/${id}/comprobante`, json('POST', { imagen }))
+    : pedir<ReservaConBolsa>(`/reservas/${id}/comprobante`, json('POST', { imagen }), TOPE_FOTOS_MS)
 
 /** ¿La app puede crear un QR por pedido, o se cobra con los QR fijos? */
 export const getPagos = async (): Promise<{ qrAutomatico: boolean; entrada?: Entrada; avisos?: string }> =>
@@ -172,8 +224,12 @@ export const entrarConCorreo = async (correo: string, clave: string): Promise<Cu
   local ? deEjemplo(correo) : pedir('/correo/entrar', json('POST', { correo, clave }))
 
 /** Sin `actual`: la primera contraseña de quien entró con Google. */
-export const cambiarClave = async (actual: string, nueva: string): Promise<{ ok: true }> =>
-  local ? { ok: true } : pedir('/correo/clave', json('POST', { actual, nueva }))
+export const cambiarClave = async (actual: string, nueva: string): Promise<void> => {
+  if (local) return
+  // Los demás celulares quedan afuera: este sigue adentro con el número nuevo.
+  const { clienteId: mio } = await pedir<{ clienteId?: string }>('/correo/clave', json('POST', { actual, nueva }))
+  if (mio) fijarClienteId(mio)
+}
 
 /** «¿Olvidaste tu contraseña?»: le llega un enlace a su correo. */
 export const pedirEnlaceClave = async (correo: string): Promise<void> => (local ? undefined : pedir<void>('/correo/olvido', json('POST', { correo })))
@@ -189,17 +245,29 @@ export const borrarCuenta = async (): Promise<void> => (local ? undefined : pedi
 export const responderRecogio = async (id: string, si: boolean) =>
   local ? (await local).responderRecogio(id, si) : pedir<ReservaConBolsa>(`/reservas/${id}/recogi`, json('POST', { si }))
 
+/** Una opinión, un producto o un negocio que no corresponde: le llega al equipo. */
+export const reportar = async (tipo: 'opinion' | 'producto' | 'negocio', id: string): Promise<void> =>
+  local ? undefined : pedir<void>('/reportar', json('POST', { tipo, id }))
+
+/** La app se rompió en este celular. Si no se puede contar, no pasa nada. */
+export function contarFalla(pantalla: string, detalle: string): void {
+  if (local || !import.meta.env.PROD) return
+  pedir('/fallas', { ...json('POST', { pantalla, detalle }), keepalive: true }).catch(() => undefined)
+}
+
 /** Crea el QR de este pedido, o devuelve el que sigue vigente. */
 export const crearCobro = async (id: string) =>
   local ? (await local).crearCobro(id) : preparando.then(() => pedir<Cobro>(`/reservas/${id}/cobro`, json('POST')))
 
-export const getCobro = async (id: string) => (local ? (await local).getCobro(id) : pedir<Cobro>(`/reservas/${id}/cobro`))
+/** `volvio`: acaba de volver de la app de su banco. */
+export const getCobro = async (id: string, volvio = false) =>
+  local ? (await local).getCobro(id) : pedir<Cobro>(`/reservas/${id}/cobro${volvio ? '?volvio=1' : ''}`)
 
 export const pagarAlRecoger = async (id: string) =>
   local ? (await local).pagarAlRecoger(id) : (cobros.delete(id), pedir<ReservaConBolsa>(`/reservas/${id}/efectivo`, json('PATCH')))
 
 export const cancelarReservaApi = async (id: string) =>
-  local ? (await local).cancelarReservaApi(id) : pedir<void>(`/reservas/${id}`, json('DELETE'))
+  local ? (await local).cancelarReservaApi(id) : (borrar(CLAVE_INTENTO), pedir<void>)(`/reservas/${id}`, json('DELETE'))
 
 export const calificarApi = async (id: string, estrellas: number, comentario: string) =>
   local
@@ -228,8 +296,13 @@ export const getPublicaciones = async () =>
 export const getPublicacionesDeAntes = async () =>
   local ? (await local).getPublicacionesDeAntes() : pedir<Publicacion[]>('/publicaciones/anteriores')
 
-export const crearPublicacion = async (datos: NuevaPublicacion) =>
-  local ? (await local).crearPublicacion(datos) : pedir<Publicacion>('/publicaciones', json('POST', datos))
+export const crearPublicacion = async (datos: NuevaPublicacion) => {
+  if (local) return (await local).crearPublicacion(datos)
+  const que = `${datos.titulo} ${datos.precio} ${datos.cantidad} ${datos.horario}`
+  const hecha = await pedir<Publicacion>('/publicaciones', json('POST', { ...datos, clave: claveDeIntento(que) }), TOPE_FOTOS_MS)
+  borrar(CLAVE_INTENTO)
+  return hecha
+}
 
 /** Cambia cuántos le quedan, el precio o la hora, o la pausa y la vuelve a activar. */
 export const cambiarPublicacion = async (id: string, cambio: CambioPublicacion) =>
@@ -244,7 +317,8 @@ export const getPedidosVendedor = async () =>
 export const entregarPedido = async (id: string, enEfectivo?: boolean) =>
   local
     ? (await local).entregarPedido(id, enEfectivo)
-    : pedir<ReservaConBolsa>(`/vendedor/pedidos/${id}/entregar`, json('PATCH', { enEfectivo }))
+    : // keepalive: se anota aunque guarde el celular justo después de tocar.
+      pedir<ReservaConBolsa>(`/vendedor/pedidos/${id}/entregar`, { ...json('PATCH', { enEfectivo }), keepalive: true })
 
 /** "No lo tengo": cierra el pedido y, si estaba pagado, se le devuelve todo al vecino. */
 export const rechazarPedido = async (id: string) =>

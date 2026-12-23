@@ -6,6 +6,7 @@ import { CATEGORIA, CATEGORIAS, esFotoDeReferencia, FOTOS_DISPONIBLES } from '..
 import { ERROR_PRECIO, ERROR_PRECIO_NORMAL, PRECIO_MAX, PRECIO_MIN, precioNormalValido, precioValido } from '../../data/precios'
 import { ErrorApi } from '../../services/api'
 import { useStore } from '../../store'
+import { borrar, guardar, leer } from '../../lib/almacen'
 import { ERROR_HORARIO, horarioSugerido, leerHorario } from '../../lib/horarios'
 import { comprimirImagen } from '../../lib/imagen'
 import { useIr } from '../../lib/navegar'
@@ -32,6 +33,31 @@ const CASILLERO =
   'mt-2 w-full rounded-2xl border-2 border-border bg-card px-4 py-3.5 text-base text-ink placeholder:text-muted-foreground/70 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25'
 
 /**
+ * Lo que va llenando. En un celular con poca memoria, abrir la cámara cierra la app: al volver,
+ * sigue todo ahí. Dura unas horas, porque lo que se vende es de hoy.
+ */
+const CLAVE_BORRADOR = 'borrador-producto'
+const BORRADOR_MS = 3 * 3_600_000
+interface Borrador {
+  imagen: string
+  categoria: Categoria | null
+  titulo: string
+  descripcion: string
+  antes: string
+  hoy: string
+  tocoHoy: boolean
+  cantidad: number
+  cuando: number
+}
+function borrador(): Borrador | null {
+  const b = leer<Borrador | null>(CLAVE_BORRADOR, null)
+  return b && Date.now() - b.cuando < BORRADOR_MS ? b : null
+}
+
+/** Dos toques seguidos en «Siguiente» no pueden publicar sin que alcance a ver cómo queda. */
+const RESPIRO_MS = 700
+
+/**
  * Agregar un producto, una pregunta por pantalla. El paso va en la dirección, para que el botón
  * atrás del celular vuelva a la pregunta anterior y no pierda lo que ya escribió.
  */
@@ -45,15 +71,16 @@ export default function Nuevo() {
 
   useTitulo('Agregar producto · Caserita para negocios', 'Foto, nombre, precio y cuántos te quedan: tu comida a la venta en un minuto.')
 
-  const [imagen, setImagen] = useState(de?.imagen ?? '')
-  const [categoria, setCategoria] = useState<Categoria | null>(de?.categoria ?? null)
-  const [titulo, setTitulo] = useState(de?.titulo ?? '')
-  const [descripcion, setDescripcion] = useState(de?.descripcion ?? '')
-  const [antes, setAntes] = useState(de?.precioNormal ? String(de.precioNormal) : '')
-  const [hoy, setHoy] = useState(de ? String(de.precio) : '')
+  const [previo] = useState(() => (de ? null : borrador()))
+  const [imagen, setImagen] = useState(de?.imagen ?? previo?.imagen ?? '')
+  const [categoria, setCategoria] = useState<Categoria | null>(de?.categoria ?? previo?.categoria ?? null)
+  const [titulo, setTitulo] = useState(de?.titulo ?? previo?.titulo ?? '')
+  const [descripcion, setDescripcion] = useState(de?.descripcion ?? previo?.descripcion ?? '')
+  const [antes, setAntes] = useState(de?.precioNormal ? String(de.precioNormal) : (previo?.antes ?? ''))
+  const [hoy, setHoy] = useState(de ? String(de.precio) : (previo?.hoy ?? ''))
   /** Mientras no toque el precio de hoy, se le propone la mitad del normal. */
-  const [tocoHoy, setTocoHoy] = useState(Boolean(de))
-  const [cantidad, setCantidad] = useState(de?.cantidad ?? 5)
+  const [tocoHoy, setTocoHoy] = useState(Boolean(de) || Boolean(previo?.tocoHoy))
+  const [cantidad, setCantidad] = useState(de?.cantidad ?? previo?.cantidad ?? 5)
   const [horas, setHoras] = useState(() => horarioSugerido())
   /** El aviso es de un paso: al pasar a otro deja de verse. */
   const [aviso, setAviso] = useState<{ paso: number; texto: string } | null>(null)
@@ -90,12 +117,20 @@ export default function Nuevo() {
   const error = aviso?.paso === paso ? aviso.texto : ''
   const avisar = (texto: string) => setAviso(texto ? { paso, texto } : null)
 
+  const llegoAlPaso = useRef(0)
   useEffect(() => {
+    llegoAlPaso.current = Date.now()
     pregunta.current?.focus({ preventScroll: true })
   }, [paso])
 
+  useEffect(() => {
+    if (publicado || !(imagen || titulo || descripcion || antes || hoy)) return
+    guardar(CLAVE_BORRADOR, { imagen, categoria, titulo, descripcion, antes, hoy, tocoHoy, cantidad, cuando: Date.now() } satisfies Borrador)
+  }, [publicado, imagen, categoria, titulo, descripcion, antes, hoy, tocoHoy, cantidad])
+
   /** Cierra y vuelve a donde estaba, sin dejar los pasos en el historial. */
   const salir = () => {
+    borrar(CLAVE_BORRADOR)
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
     if (idx >= paso) navigate(-paso)
     else ir('/vendedor', { replace: true })
@@ -146,6 +181,7 @@ export default function Nuevo() {
     try {
       await publicar({ categoria, cantidad, precio, precioNormal, horario, titulo: titulo.trim(), descripcion: descripcion.trim(), imagen })
       setPublicado(true)
+      borrar(CLAVE_BORRADOR)
     } catch (e) {
       avisar(e instanceof ErrorApi ? e.message : 'No se pudo publicar. Inténtalo de nuevo.')
     }
@@ -154,7 +190,7 @@ export default function Nuevo() {
 
   const seguir = () => {
     if (paso === PASOS.length) {
-      void ponerALaVenta()
+      if (Date.now() - llegoAlPaso.current > RESPIRO_MS) void ponerALaVenta()
       return
     }
     const que = falta[paso - 1]
@@ -263,7 +299,7 @@ export default function Nuevo() {
               <div className="grid grid-cols-3 gap-x-2 gap-y-3 sm:grid-cols-4">
                 {FOTOS_DISPONIBLES.map((f) => (
                   <button key={f.src} type="button" aria-pressed={imagen === f.src} onClick={() => elegirDeLaApp(f)} className="tap flex flex-col">
-                    <Foto src={f.src} alt="" className={`aspect-square w-full rounded-2xl object-cover ${imagen === f.src ? 'ring-4 ring-brand' : ''}`} />
+                    <Foto src={f.src} alt="" mini className={`aspect-square w-full rounded-2xl object-cover ${imagen === f.src ? 'ring-4 ring-brand' : ''}`} />
                     <span className={`mt-1.5 w-full text-center text-xs ${imagen === f.src ? 'font-bold text-brand-dark' : 'font-semibold text-ink'}`}>{f.etiqueta}</span>
                   </button>
                 ))}
@@ -295,6 +331,7 @@ export default function Nuevo() {
                     <Foto
                       src={CATEGORIA[c].foto}
                       alt=""
+                      mini
                       className={`size-14 rounded-full object-cover ${categoria === c ? 'ring-4 ring-brand ring-offset-2 ring-offset-background' : ''}`}
                     />
                     <span className={`text-xs ${categoria === c ? 'font-extrabold text-brand-dark' : 'font-semibold text-ink'}`}>{CATEGORIA[c].nombre}</span>

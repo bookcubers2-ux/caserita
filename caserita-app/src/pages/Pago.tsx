@@ -1,8 +1,9 @@
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '../store'
 import { useTitulo } from '../lib/useTitulo'
+import NoCargo from '../components/NoCargo'
 import PanelPagoQr from '../components/PanelPagoQr'
-import { Button, Cabecera, LinkButton, Skeleton, Vacio } from '../components/ui'
+import { Cabecera, LinkButton, Skeleton, Vacio } from '../components/ui'
 
 export default function Pago() {
   const { id } = useParams()
@@ -31,12 +32,7 @@ export default function Pago() {
           <Skeleton className="h-12 rounded-2xl" />
         </div>
       ) : errorRed ? (
-        <Vacio titulo="No pudimos cargar tu pedido">
-          <p className="mt-1 text-sm text-muted-foreground">Parece que no hay señal. Revisa tu conexión y vuelve a intentar.</p>
-          <Button full className="mt-5" onClick={() => void refrescar()}>
-            Reintentar
-          </Button>
-        </Vacio>
+        <NoCargo que="tu pedido" falla={errorRed} onReintentar={refrescar} />
       ) : (
         <Vacio titulo="No encontramos este pedido">
           <p className="mt-1 text-sm text-muted-foreground">Cada pedido se ve solo en el celular y el navegador donde lo reservaste.</p>

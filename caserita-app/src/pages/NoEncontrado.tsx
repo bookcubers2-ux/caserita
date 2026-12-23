@@ -1,4 +1,7 @@
+import { useEffect } from 'react'
+import { useRouteError } from 'react-router-dom'
 import { MapPinOff, RefreshCw } from 'lucide-react'
+import { anotarFalla } from '../lib/fallas'
 import { useTitulo } from '../lib/useTitulo'
 import { Button, LinkButton } from '../components/ui'
 
@@ -22,6 +25,8 @@ export default function NoEncontrado() {
 
 /** Lo que se ve si la app se rompe: mejor una salida clara que una pantalla en blanco. */
 export function AlgoFallo() {
+  const error = useRouteError()
+  useEffect(() => anotarFalla(error), [error])
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
       <span className="grid size-20 place-items-center rounded-3xl bg-ambar-soft text-ambar-ink">

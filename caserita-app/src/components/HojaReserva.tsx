@@ -5,6 +5,7 @@ import { Banknote, Minus, Phone, Plus, QrCode, UserRound } from 'lucide-react'
 import type { BolsaConVendedor, MetodoPago } from '../types'
 import { MAX_POR_PEDIDO } from '../data/precios'
 import { celularDe } from '../lib/celular'
+import { pedirAlReservar } from '../lib/avisos'
 import { datosCliente } from '../lib/cliente'
 import { vibrar } from '../lib/compartir'
 import { alcanzaParaQr } from '../lib/horarios'
@@ -59,7 +60,6 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
   const conQr = qrAutomatico && metodo === 'qr' && !ingresando && !porCompletar && !enviando
   useEffect(() => {
     if (!conQr) return
-    void import('../pages/Pago')
     let vueltas = 0
     const pedir = () => {
       if (document.visibilityState === 'visible' && vueltas++ < 3) prepararQr(bolsa.id, cantidad)
@@ -86,8 +86,9 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
     if (metodo === 'qr' && !celularDe(telefono)) return falta('Para pagar con QR escribe tu celular de 8 números.', 'reserva-celular')
     setError('')
     setEnviando(true)
+    pedirAlReservar()
     try {
-      const reserva = await reservar(bolsa.id, metodo, { nombre: nombre.trim(), telefono: telefono.trim(), cantidad })
+      const reserva = await reservar(bolsa.id, metodo, { nombre: nombre.trim(), telefono: telefono.trim(), cantidad, total })
       vibrar([12, 60, 24])
       // Reemplaza a la ficha: al volver atrás no se cae de nuevo en "Reservar".
       navigate(metodo === 'qr' ? `/pago/${reserva.id}` : `/reserva/${reserva.id}`, { replace: true, state: { recien: true } })
@@ -145,7 +146,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
             <span className="text-2xl font-extrabold text-brand">Bs {total}</span>
           </div>
           <Button full onClick={confirmar} disabled={enviando || maximo < 1}>
-            {enviando ? 'Reservando…' : metodo === 'qr' ? 'Reservar y pagar con QR' : 'Confirmar reserva'}
+            {enviando ? 'Reservando…' : maximo < 1 ? 'Se agotó' : metodo === 'qr' ? 'Reservar y pagar con QR' : 'Confirmar reserva'}
           </Button>
           {/* Lo único que se dice antes de pagar: es la regla que más sorprende. */}
           {metodo === 'qr' && <p className="text-center text-sm text-muted-foreground">Si pagas y no recoges, no se devuelve.</p>}
@@ -165,8 +166,10 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
         <section className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 pl-4">
           <div>
             <p className="text-base font-bold text-ink">Cantidad</p>
-            {cantidad >= maximo && maximo > 1 && (
-              <p className="text-xs font-semibold text-ambar-ink">{maximo < MAX_POR_PEDIDO ? `Solo quedan ${maximo}` : `Máximo ${maximo} por pedido`}</p>
+            {cantidad >= maximo && (maximo > 1 || pedidas > 1) && (
+              <p className="text-xs font-semibold text-ambar-ink">
+                {maximo < 1 ? 'Se agotó' : maximo === 1 ? 'Solo queda 1' : maximo < MAX_POR_PEDIDO ? `Solo quedan ${maximo}` : `Máximo ${maximo} por pedido`}
+              </p>
             )}
           </div>
           <div className="flex items-center gap-1">

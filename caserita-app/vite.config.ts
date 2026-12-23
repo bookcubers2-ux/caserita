@@ -39,17 +39,18 @@ export default defineConfig({
       workbox: {
         // Las fotos no se bajan todas al instalar: cada una se guarda la primera vez que se ve.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        // El motor del mapa pesa más que toda la app: se guarda cuando alguien abre el mapa, no al instalar.
-        globIgnores: ['actualizar.js', '**/MapaReal-*'],
+        // Lo que casi nadie abre no se baja al instalar: el mapa (pesa más que toda la app), la práctica y
+        // las pantallas del equipo. Cada uno se guarda la primera vez que se usa.
+        globIgnores: ['actualizar.js', '**/{Mapa,MapaReal,maplibre,localApi,Cuentas,Caseras}*'],
         cleanupOutdatedCaches: true,
         importScripts: ['/actualizar.js'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/assets\/(MapaReal|maplibre)/.test(url.pathname),
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/assets\/(Mapa|maplibre|localApi|Cuentas|Caseras)/.test(url.pathname),
             handler: 'CacheFirst',
-            options: { cacheName: 'mapa-motor', expiration: { maxEntries: 6 } },
+            options: { cacheName: 'mapa-motor', expiration: { maxEntries: 12 } },
           },
           {
             // Dice en qué dirección están los trozos de esta semana: sale el guardado y se renueva por detrás.
@@ -64,15 +65,6 @@ export default defineConfig({
             options: {
               cacheName: 'mapa-trozos',
               expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'fuentes',
-              expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 365 },
               cacheableResponse: { statuses: [0, 200] },
             },
           },

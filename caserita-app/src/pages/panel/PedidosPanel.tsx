@@ -9,6 +9,7 @@ import { queLleva } from '../../lib/producto'
 import { useTitulo } from '../../lib/useTitulo'
 import Confirmar from '../../components/Confirmar'
 import Foto from '../../components/Foto'
+import NoCargo from '../../components/NoCargo'
 import { Button, GhostButton, LinkButton, Skeleton, Vacio } from '../../components/ui'
 
 const PAGO: Record<string, { texto: string; clase: string }> = {
@@ -318,7 +319,7 @@ function useEntregaConDeshacer(onError: (r: ReservaConBolsa, texto: string) => v
 }
 
 export default function PedidosPanel() {
-  const { pedidosVendedor, panelListo, rechazarPedido, noVinoPedido, mostrarToast } = useStore()
+  const { pedidosVendedor, panelListo, rechazarPedido, noVinoPedido, mostrarToast, errorRed, refrescar } = useStore()
   const avisos = useAvisos('negocio').estado
   const [aviso, setAviso] = useState<{ id: string; texto: string } | null>(null)
   const [codigo, setCodigo] = useState('')
@@ -415,7 +416,8 @@ export default function PedidosPanel() {
       )}
      </div>
 
-      {!panelListo && <Skeleton className="h-40 rounded-3xl lg:max-w-xl" />}
+      {!panelListo && errorRed && <NoCargo que="tus pedidos" falla={errorRed} onReintentar={refrescar} />}
+      {!panelListo && !errorRed && <Skeleton className="h-40 rounded-3xl lg:max-w-xl" />}
 
       {panelListo && pedidosVendedor.length === 0 && (
         <Vacio titulo="Todavía no hay pedidos">

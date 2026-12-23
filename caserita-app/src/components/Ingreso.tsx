@@ -49,6 +49,9 @@ const ENLACE = 'tap font-semibold text-brand-dark underline underline-offset-2'
 
 const mensajeDe = (e: unknown, si: string) => (e instanceof Error && e.message ? e.message : si)
 
+/** Si la ventana de Google no contesta (quedó tapada, o la cerró de otra forma), su botón vuelve a servir. */
+const ESPERA_VENTANA_MS = 25_000
+
 type Paso = 'correo' | 'entrar' | 'crear' | 'sinClave'
 
 /** Pide que llegue a su correo un enlace para crear una contraseña. Lo usan «¿Olvidaste tu contraseña?» y quien entra con Google. */
@@ -252,12 +255,14 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo
     const encierra = p === 'google' ? appQueEncierra() : null
     if (encierra) return setError(`Desde ${encierra}, Google no deja entrar. Toca ⋯ arriba y elige «Abrir en el navegador», o sigue con tu correo.`)
     setAbriendo(p)
+    const reloj = window.setTimeout(() => setAbriendo(null), ESPERA_VENTANA_MS)
     try {
       const abierta = await entrar(p)
       if (abierta) return onListo(abierta)
     } catch (e) {
       setError(mensajeDe(e, 'No pudimos iniciar tu sesión. Inténtalo de nuevo.'))
     }
+    window.clearTimeout(reloj)
     setAbriendo(null)
   }
 
@@ -300,7 +305,7 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo
       )}
       <div className="space-y-3">
         {formas.map((p) => (
-          <button key={p} type="button" disabled={abriendo !== null} onClick={() => elegir(p)} className={`${BOTON} ${ESTILO[p]}`}>
+          <button key={p} type="button" disabled={abriendo === p} onClick={() => elegir(p)} className={`${BOTON} ${ESTILO[p]}`}>
             <span className="absolute left-5 grid size-6 place-items-center">{LOGO[p]}</span>
             {abriendo === p ? `Abriendo ${NOMBRE_PROVEEDOR[p]}…` : `Continuar con ${NOMBRE_PROVEEDOR[p]}`}
           </button>
@@ -314,7 +319,6 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo
             )}
             <button
               type="button"
-              disabled={abriendo !== null}
               onClick={() => setConCorreo(true)}
               className={`${BOTON} border border-[#C9CCD1] bg-white text-[#1F1F1F] hover:bg-[#F7F8F8]`}
             >
@@ -326,7 +330,7 @@ export function Ingreso({ texto, onListo, sinCuenta }: { texto?: string; onListo
           </>
         )}
         {sinCuenta && (
-          <button type="button" disabled={abriendo !== null} onClick={sinCuenta} className={`${BOTON} bg-surface text-ink hover:bg-border`}>
+          <button type="button" onClick={sinCuenta} className={`${BOTON} bg-surface text-ink hover:bg-border`}>
             Continuar sin cuenta
           </button>
         )}

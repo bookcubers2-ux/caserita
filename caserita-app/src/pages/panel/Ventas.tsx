@@ -56,7 +56,7 @@ export default function Ventas() {
   useTitulo('Mis ventas · Caserita para negocios', 'Cuánto vendiste hoy, de qué, y cómo va tu cuenta con Caserita.')
 
   const vendidas = publicaciones.filter((p) => p.vendidas > 0)
-  const plata = (p: Publicacion) => p.vendidas * p.precio
+  const plata = (p: Publicacion) => p.vendido
   const total = vendidas.reduce((s, p) => s + plata(p), 0)
   const unidades = vendidas.reduce((s, p) => s + p.vendidas, 0)
 

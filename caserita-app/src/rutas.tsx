@@ -6,6 +6,7 @@ import MarcoPanel, { MarcoNegocios } from './marcos/MarcoNegocio'
 import MarcoRaiz from './marcos/MarcoRaiz'
 import MarcoVecino from './marcos/MarcoVecino'
 import ComoFunciona from './pages/ComoFunciona'
+import BorrarCuenta from './pages/BorrarCuenta'
 import Detalle from './pages/Detalle'
 import Home from './pages/Home'
 import Negocio from './pages/Negocio'
@@ -61,6 +62,7 @@ export const rutas = createBrowserRouter([
           { path: 'pago/:id', element: <Pago /> },
           { path: 'reglas', element: <Reglas /> },
           { path: 'privacidad', element: <Privacidad /> },
+          { path: 'borrar-cuenta', element: <BorrarCuenta /> },
           { path: 'nueva-clave', lazy: async () => ({ Component: (await import('./pages/NuevaClave')).default }) },
           { path: 'como-funciona', element: <ComoFunciona /> },
         ],

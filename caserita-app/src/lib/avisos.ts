@@ -21,6 +21,18 @@ const marca = (para: Para) => `avisos-${para}`
 
 const puede = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
 
+/** Dónde se prenden otra vez si los bloqueó: la app instalada se maneja en los ajustes del celular, no en el navegador. */
+export const DONDE_ACTIVARLOS = !yaInstalada
+  ? 'Actívalos en los ajustes del navegador.'
+  : esIphone
+    ? 'Actívalos en Ajustes, Notificaciones, Caserita.'
+    : 'Actívalos en los ajustes de tu celular: Aplicaciones, Caserita, Notificaciones.'
+
+/** En la app instalada se piden una vez, al reservar, como en cualquier app. En el navegador, solo si toca «Activar». */
+export function pedirAlReservar() {
+  if (yaInstalada && puede() && Notification.permission === 'default') void activarAvisos('pedidos').catch(() => undefined)
+}
+
 /** La llave con la que el servidor firma sus avisos. Sin ella (la demostración, o sin señal) no hay avisos. */
 let llave: Promise<string | null> | null = null
 function llaveAvisos(): Promise<string | null> {

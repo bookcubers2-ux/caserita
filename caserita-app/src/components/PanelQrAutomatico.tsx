@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Download, Loader, RefreshCw } from 'lucide-react'
+import { Check, Download, Loader, RefreshCw } from 'lucide-react'
 import type { Cobro, ReservaConBolsa } from '../types'
 import * as api from '../services/api'
 import { INTERVALO_COBRO_MS, TITULAR_QR } from '../services/pago'
@@ -12,12 +12,15 @@ import { Button } from './ui'
 /** Después de vencer el QR se sigue mirando un rato, por si el pago entró en el último segundo. */
 const GRACIA_MS = 120_000
 
+/** Si después de estas vueltas el banco no mandó la imagen, se dice: esperar más no la trae. */
+const VUELTAS_SIN_QR = 3
+
 const reloj = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 /**
  * Pago con un QR creado para este pedido, con su monto exacto. El banco confirma
  * solo: no hay captura que subir. Si el QR no se puede crear, `onFallo` deja al
- * vecino con las otras formas de pago.
+ * vecino con el QR de siempre; donde no hay uno, queda el efectivo.
  */
 export default function PanelQrAutomatico({
   reserva,
@@ -25,10 +28,10 @@ export default function PanelQrAutomatico({
   onEfectivo,
 }: {
   reserva: ReservaConBolsa
-  onFallo: () => void
+  onFallo?: () => void
   onEfectivo: () => void
 }) {
-  const { refrescar, mostrarToast } = useStore()
+  const { refrescar, refrescarReservas, mostrarToast } = useStore()
   // Si el QR ya vino con la reserva, se ve desde el primer instante.
   const [listoYa] = useState(() => api.cobroListo(reserva.id))
   const [cobro, setCobro] = useState<Cobro | null>(listoYa)
@@ -38,6 +41,7 @@ export default function PanelQrAutomatico({
   // Hasta cuándo sirve el QR, con el reloj de este celular: el del servidor puede no coincidir.
   const [limite, setLimite] = useState(() => Date.now() + (listoYa?.segundos ?? 0) * 1000)
   const pidiendo = useRef(false)
+  const vueltas = useRef(0)
 
   const recibir = useCallback(
     (c: Cobro) => {
@@ -46,9 +50,15 @@ export default function PanelQrAutomatico({
         setAhora(Date.now())
         setLimite(Date.now() + c.segundos * 1000)
       }
-      if (c.estado === 'pagado') refrescar()
+      if (c.estado === 'pagado') void refrescarReservas()
+      if (c.estado !== 'creando') vueltas.current = 0
+      else if (++vueltas.current >= VUELTAS_SIN_QR) {
+        vueltas.current = 0
+        setCobro(null)
+        setError('El banco está tardando en darnos tu QR')
+      }
     },
-    [refrescar],
+    [refrescarReservas],
   )
 
   const crear = useCallback(async () => {
@@ -78,6 +88,7 @@ export default function PanelQrAutomatico({
   }, [])
 
   const estado = cobro?.estado
+  const pagado = estado === 'pagado'
   const restantes = Math.max(0, Math.ceil((limite - ahora) / 1000))
   const vencido = cobro?.estado === 'vencido' || (cobro?.estado === 'pendiente' && restantes === 0)
   const mirando = cobro !== null && cobro.estado !== 'pagado' && !(vencido && ahora > limite + GRACIA_MS)
@@ -85,14 +96,14 @@ export default function PanelQrAutomatico({
   // Pregunta si ya se pagó, y apenas el vecino vuelve de la app de su banco pregunta de nuevo.
   useEffect(() => {
     if (!mirando) return
-    const mirar = () => {
+    const mirar = (volvio = false) => {
       if (document.visibilityState !== 'visible' || pidiendo.current) return
       // La imagen del QR puede tardar unos segundos: se recupera repitiendo el mismo pedido.
       if (estado === 'creando') {
         crear()
         return
       }
-      api.getCobro(reserva.id).then(
+      api.getCobro(reserva.id, volvio).then(
         (c) => {
           if (!pidiendo.current) recibir(c)
         },
@@ -100,10 +111,11 @@ export default function PanelQrAutomatico({
       )
     }
     const t = window.setInterval(mirar, INTERVALO_COBRO_MS)
-    document.addEventListener('visibilitychange', mirar)
+    const alVolver = () => mirar(true)
+    document.addEventListener('visibilitychange', alVolver)
     return () => {
       window.clearInterval(t)
-      document.removeEventListener('visibilitychange', mirar)
+      document.removeEventListener('visibilitychange', alVolver)
     }
   }, [mirando, estado, reserva.id, recibir, crear])
 
@@ -127,7 +139,14 @@ export default function PanelQrAutomatico({
         <p className="text-4xl font-extrabold text-brand">Bs {reserva.total}</p>
 
         <div className={`mt-3 grid place-items-center ${error || (vencido && !creando) ? '' : 'min-h-72'}`} aria-live="polite">
-          {error ? (
+          {pagado ? (
+            <div className="flex flex-col items-center gap-3">
+              <span className="grid size-20 animate-pop place-items-center rounded-full bg-brand text-primary-foreground">
+                <Check className="size-10" strokeWidth={3} aria-hidden />
+              </span>
+              <p className="text-xl font-extrabold text-ink">¡Pago recibido!</p>
+            </div>
+          ) : error ? (
             <p className="p-4 text-base font-bold text-ink">{error}</p>
           ) : listo ? (
             <img src={cobro.qr} alt={`QR para pagar Bs ${reserva.total} a Caserita`} className="h-auto w-full max-w-[280px]" />
@@ -162,7 +181,7 @@ export default function PanelQrAutomatico({
             </Button>
           </>
         )}
-        {(vencido || error) && !procesando && (
+        {(vencido || error) && !procesando && !pagado && (
           <Button full className="mt-4" onClick={crear} disabled={creando}>
             <RefreshCw className={`size-5 ${creando ? 'animate-spin' : ''}`} aria-hidden />
             {error ? 'Intentar de nuevo' : 'Crear otro QR'}
@@ -170,13 +189,13 @@ export default function PanelQrAutomatico({
         )}
       </div>
 
-      {!procesando && (
+      {!procesando && !pagado && (
         <button
           type="button"
-          onClick={error ? onFallo : onEfectivo}
+          onClick={error && onFallo ? onFallo : onEfectivo}
           className="tap min-h-11 w-full text-sm font-semibold text-muted-foreground underline underline-offset-4"
         >
-          {error ? 'Ver otras formas de pagar' : 'Pagar en efectivo al recoger'}
+          {error && onFallo ? 'Ver otras formas de pagar' : 'Pagar en efectivo al recoger'}
         </button>
       )}
     </div>

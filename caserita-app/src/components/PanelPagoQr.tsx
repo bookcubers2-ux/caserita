@@ -28,7 +28,7 @@ export default function PanelPagoQr({
   onPagado?: () => void
   onPagarAlRecoger?: () => void
 }) {
-  const { subirComprobante, pagarAlRecoger, mostrarToast, qrAutomatico } = useStore()
+  const { subirComprobante, pagarAlRecoger, mostrarToast, qrAutomatico, refrescarReservas } = useStore()
   const { telefono } = useUsuario()
   const [sinAutomatico, setSinAutomatico] = useState(false)
   const [archivo, setArchivo] = useState<File | null>(null)
@@ -47,7 +47,7 @@ export default function PanelPagoQr({
     .join(' ')
 
   // La app pregunta sola si ya se aceptó el pago, o si se acabó el tiempo para hacerlo.
-  useSondeo(true, verificando ? INTERVALO_SONDEO_MS : INTERVALO_SONDEO_MS * 3)
+  useSondeo(true, verificando ? INTERVALO_SONDEO_MS : INTERVALO_SONDEO_MS * 3, refrescarReservas)
 
   const elegir = (f: File | undefined) => {
     if (!f) return
@@ -93,7 +93,7 @@ export default function PanelPagoQr({
 
   if (porPagar && (automatico || qr) && !celularDe(telefono)) return <PedirCelular />
 
-  if (automatico) return <PanelQrAutomatico reserva={reserva} onFallo={() => setSinAutomatico(true)} onEfectivo={alRecoger} />
+  if (automatico) return <PanelQrAutomatico reserva={reserva} onFallo={qr ? () => setSinAutomatico(true) : undefined} onEfectivo={alRecoger} />
 
   const chip =
     pagado

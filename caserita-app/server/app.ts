@@ -1791,6 +1791,8 @@ interface FilaCobro extends Fila {
 
 /** Cada cobro pregunta como mucho cada 15 segundos. */
 const ESPERA_CONSULTA_MS = 15_000
+/** Con el aviso de PagosYa encendido, preguntar es solo el respaldo: así caben muchos pagando a la vez. */
+const esperaConsulta = () => (pagosya.webhookConfigurado() ? 30_000 : ESPERA_CONSULTA_MS)
 /** Tocar varias veces «Cancelar» o «Pagar en efectivo» no vuelve a preguntarle al banco lo que acaba de contestar. */
 const ESPERA_FORZADA_MS = 4_000
 
@@ -1892,7 +1894,7 @@ async function revisarCobro(c: FilaCobro, espera = ESPERA_CONSULTA_MS): Promise<
  * Pregunta al banco por los QR sin confirmar de estos pedidos. Devuelve true si alguno
  * resultó pagado. Si PagosYa no contesta se sigue con lo último que sabíamos.
  */
-async function revisarCobrosDe(reservas: string[], espera = ESPERA_CONSULTA_MS): Promise<boolean> {
+async function revisarCobrosDe(reservas: string[], espera = esperaConsulta()): Promise<boolean> {
   if (!pagosya.activo() || reservas.length === 0) return false
   const ahora = Date.now()
   const cobros = await q<FilaCobro>(
@@ -2184,7 +2186,8 @@ async function estadoCobro(p: Peticion, id: string): Promise<Respuesta> {
   const clienteId = await clienteDe(p)
   await reservaDelCliente(id, clienteId)
   // Se miran todos sus QR, no solo el último: puede haber pagado el anterior justo al vencer.
-  await revisarCobrosDe([id])
+  // Recién volvió de la app de su banco: casi seguro acaba de pagar, y se pregunta sin esperar el turno.
+  await revisarCobrosDe([id], p.query.has('volvio') ? ESPERA_FORZADA_MS : esperaConsulta())
   return ok(verCobro(await reservaDelCliente(id, clienteId), await ultimoCobro(id)))
 }
 

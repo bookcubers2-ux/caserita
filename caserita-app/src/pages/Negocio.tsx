@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Heart, Navigation, Share2, Store } from 'lucide-react'
 import type { Vendedor } from '../types'
-import { ErrorApi, getNegocio } from '../services/api'
+import { ErrorApi, fallaDe, getNegocio } from '../services/api'
+import type { Falla } from '../services/api'
 import { useStore } from '../store'
 import { useLugar } from '../lugar'
 import { compartir, vibrar } from '../lib/compartir'
@@ -11,10 +12,12 @@ import { minutosAPie, textoDistancia } from '../lib/geo'
 import { comoLlegar } from '../lib/producto'
 import { useAhora } from '../lib/useAhora'
 import { useTitulo } from '../lib/useTitulo'
+import NoCargo from '../components/NoCargo'
 import Opiniones from '../components/Opiniones'
+import Reportar from '../components/Reportar'
 import TarjetaProducto from '../components/TarjetaProducto'
 import { ATAJO, TARJETA } from '../components/estilos'
-import { BackButton, Button, Cabecera, Confianza, LinkButton, Skeleton, Vacio } from '../components/ui'
+import { BackButton, Cabecera, Confianza, LinkButton, Skeleton, Vacio } from '../components/ui'
 
 /** La página de un negocio: quién es, dónde queda, qué tiene hoy y qué dicen de él. */
 export default function Negocio() {
@@ -23,7 +26,7 @@ export default function Negocio() {
   const { lugar, distanciaA } = useLugar()
   const guardado = esFavorito(useFavoritos(), id)
   const ahora = useAhora()
-  const [pedido, setPedido] = useState<{ id: string; negocio?: Vendedor; falla?: 'no-existe' | 'sin-senal' } | null>(null)
+  const [pedido, setPedido] = useState<{ id: string; negocio?: Vendedor; falla?: 'no-existe' | Falla } | null>(null)
   const [intento, setIntento] = useState(0)
 
   const suyas = bolsas.filter((b) => b.vendedorId === id)
@@ -35,7 +38,7 @@ export default function Negocio() {
     let vivo = true
     getNegocio(id).then(
       (n) => vivo && setPedido({ id, negocio: n }),
-      (e) => vivo && setPedido({ id, falla: e instanceof ErrorApi && e.status === 404 ? 'no-existe' : 'sin-senal' }),
+      (e) => vivo && setPedido({ id, falla: e instanceof ErrorApi && e.status === 404 ? 'no-existe' : fallaDe(e) }),
     )
     return () => {
       vivo = false
@@ -56,13 +59,8 @@ export default function Negocio() {
               </LinkButton>
             </div>
           </Vacio>
-        ) : falla === 'sin-senal' ? (
-          <Vacio titulo="No pudimos cargar este negocio">
-            <p className="mt-1 text-sm text-muted-foreground">Parece que no hay señal. Revisa tu conexión y vuelve a intentar.</p>
-            <Button full className="mt-5" onClick={() => setIntento((n) => n + 1)}>
-              Reintentar
-            </Button>
-          </Vacio>
+        ) : falla ? (
+          <NoCargo que="este negocio" falla={falla} onReintentar={() => setIntento((n) => n + 1)} />
         ) : (
           <>
             <Skeleton className="h-36 rounded-3xl" />
@@ -120,6 +118,7 @@ export default function Negocio() {
             Compartir
           </button>
         </div>
+        <Reportar tipo="negocio" id={negocio.id} />
       </div>
 
       <section className="space-y-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">

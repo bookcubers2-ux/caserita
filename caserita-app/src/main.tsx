@@ -1,9 +1,16 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
+import { vigilarFallas } from './lib/fallas'
 import { LugarProvider } from './lugar'
 import { rutas } from './rutas'
 import { StoreProvider } from './store'
+// La letra va con la app: pedirla a otro servidor demoraba lo primero que se ve.
+import '@fontsource/poppins/latin-400.css'
+import '@fontsource/poppins/latin-500.css'
+import '@fontsource/poppins/latin-600.css'
+import '@fontsource/poppins/latin-700.css'
+import '@fontsource/poppins/latin-800.css'
 import './index.css'
 
 // Si se publicó una versión nueva con la app abierta, los pedazos de la anterior ya no existen:
@@ -18,6 +25,8 @@ window.addEventListener('vite:preloadError', () => {
   }
   window.location.reload()
 })
+
+vigilarFallas()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

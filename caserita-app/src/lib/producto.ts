@@ -21,10 +21,10 @@ export function textoRecojo(b: Producto, ahora = Date.now()): string {
   return yaAbrio(b, ahora) ? `Recoge ahora, hasta las ${b.recojoFin}` : `Recoge ${etiquetaRecojo(b, ahora).toLowerCase()}`
 }
 
-/** Lo mismo sin el verbo, para empezar un renglón: "Ahora, hasta las 19:00" u "Hoy 18:00–19:00". */
+/** Lo mismo en dos palabras, para que entre en el celular más angosto: "Hasta las 19:00" u "Hoy 18:00–19:00". */
 export function cuandoRecoge(b: Producto, ahora = Date.now()): string {
-  const texto = textoRecojo(b, ahora).replace(/^Recoge /, '')
-  return texto.charAt(0).toUpperCase() + texto.slice(1)
+  if (b.cierraEn <= ahora) return textoRecojo(b, ahora)
+  return yaAbrio(b, ahora) ? `Hasta las ${b.recojoFin}` : etiquetaRecojo(b, ahora)
 }
 
 /** Cuando falta menos de una hora para que cierre: "Termina en 40 min". */

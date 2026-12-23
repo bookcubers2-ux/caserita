@@ -7,16 +7,17 @@ import { useSondeo, useStore } from '../store'
 import { useLugar } from '../lugar'
 import { celularDe, enlaceWhatsApp } from '../lib/celular'
 import { datosCliente } from '../lib/cliente'
-import { explicarPedido, puedeResponder } from '../lib/explicarPedido'
+import { explicarPedido, puedeCalificar, puedeResponder } from '../lib/explicarPedido'
 import { textoDistancia } from '../lib/geo'
 import { comoLlegar, queLleva } from '../lib/producto'
 import { useTitulo } from '../lib/useTitulo'
-import { ETIQUETA_ESTADO, hayQrPara, INTERVALO_SONDEO_MS } from '../services/pago'
+import { ETIQUETA_ESTADO, hayQrPara, INTERVALO_PEDIDOS_MS } from '../services/pago'
 import Calificar from '../components/Calificar'
 import { ActivarAvisos } from '../components/Avisos'
 import Foto from '../components/Foto'
 import Hoja from '../components/Hoja'
 import ModalPagoQr from '../components/ModalPagoQr'
+import NoCargo from '../components/NoCargo'
 import { ATAJO, TARJETA } from '../components/estilos'
 import { Button, Cabecera, Enlace, EnlaceExterno, GhostButton, LinkButton, Skeleton, Vacio } from '../components/ui'
 
@@ -70,6 +71,7 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
   const { titulo, detalle } = explicarPedido(reserva)
   const pagado = reserva.estadoPago === 'pagado'
   const entregada = reserva.estado === 'entregada'
+  const calificable = puedeCalificar(reserva)
   const activa = reserva.estado === 'activa'
   const verificando = activa && reserva.estadoPago === 'verificando'
   const faltaPagar = activa && Boolean(reserva.pagarHasta)
@@ -205,7 +207,7 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
             <Navigation className="size-5" aria-hidden /> Cómo llegar
           </EnlaceExterno>
         )}
-        {entregada && (
+        {calificable && (
           <Button full onClick={() => setCalificando(true)}>
             <Star className="size-5" aria-hidden />
             {reserva.calificacion ? `Le diste ${reserva.calificacion.estrellas} de 5 · cambiar` : 'Calificar'}
@@ -234,7 +236,7 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
         </Hoja>
       )}
       {pagando && activa && !pagado && <ModalPagoQr reserva={reserva} onCerrar={() => setPagando(false)} />}
-      {calificando && entregada && <Calificar reserva={reserva} onCerrar={() => setCalificando(false)} />}
+      {calificando && calificable && <Calificar reserva={reserva} onCerrar={() => setCalificando(false)} />}
     </div>
   )
 }
@@ -265,12 +267,12 @@ function Cancelar({ onSi, onCerrar }: { onSi: () => Promise<unknown>; onCerrar: 
 export default function Reserva() {
   const { id } = useParams()
   const recien = Boolean((useLocation().state as { recien?: boolean } | null)?.recien)
-  const { reservaPorId, cargando, errorRed, refrescar } = useStore()
+  const { reservaPorId, cargando, errorRed, refrescar, refrescarReservas } = useStore()
   const reserva = reservaPorId(id)
 
   useTitulo(`${reserva ? explicarPedido(reserva).titulo : 'Tu pedido'} · Caserita`)
   // Con el pedido en pie, esta pantalla se entera sola cuando entra el pago o el negocio lo entrega.
-  useSondeo(reserva?.estado === 'activa', INTERVALO_SONDEO_MS * 2)
+  useSondeo(reserva?.estado === 'activa', INTERVALO_PEDIDOS_MS, refrescarReservas)
 
   return (
     <div className="pagina max-w-xl space-y-4 pb-10 pt-3 lg:max-w-6xl">
@@ -284,12 +286,7 @@ export default function Reserva() {
           <Skeleton className="h-44 rounded-3xl" />
         </div>
       ) : errorRed ? (
-        <Vacio titulo="No pudimos cargar tu pedido">
-          <p className="mt-1 text-sm text-muted-foreground">Parece que no hay señal. Tu pedido sigue en pie: revisa tu conexión y vuelve a intentar.</p>
-          <Button full className="mt-5" onClick={() => void refrescar()}>
-            Reintentar
-          </Button>
-        </Vacio>
+        <NoCargo que="tu pedido" falla={errorRed} onReintentar={refrescar} />
       ) : (
         <Vacio titulo="No encontramos este pedido">
           <p className="mt-1 text-sm text-muted-foreground">Cada pedido se ve solo en el celular y el navegador donde lo reservaste.</p>

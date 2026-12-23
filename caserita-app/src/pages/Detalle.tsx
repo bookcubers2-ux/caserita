@@ -14,7 +14,9 @@ import { esFotoDeReferencia } from '../data/seed'
 import Corazon from '../components/Corazon'
 import Foto from '../components/Foto'
 import HojaReserva from '../components/HojaReserva'
+import NoCargo from '../components/NoCargo'
 import Opiniones from '../components/Opiniones'
+import Reportar from '../components/Reportar'
 import { FILA, TARJETA } from '../components/estilos'
 import { BackButton, Button, Confianza, Descuento, Enlace, Fila, LinkButton, PrecioAntes, Skeleton, Vacio } from '../components/ui'
 
@@ -29,13 +31,15 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
   const aPie = km === null ? null : minutosAPie(km)
   const sinStock = agotado(bolsa)
   const yaCerro = cerrado(bolsa, ahora)
+  /** El negocio la sacó antes de su hora: no es lo mismo que haber terminado. */
+  const quitada = yaCerro && bolsa.cierraEn > ahora
   const falta = apuro(bolsa, ahora)
   const otros = bolsas.filter((b) => b.vendedorId === bolsa.vendedorId && b.id !== bolsa.id)
   const sePuede = !sinStock && !yaCerro
 
   const boton = (
     <Button full disabled={!sePuede} onClick={() => setReservando(true)}>
-      {yaCerro ? 'Ya terminó por hoy' : sinStock ? 'Agotado por hoy' : `Reservar · Bs ${bolsa.precioNuevo}`}
+      {quitada ? 'Ya no está a la venta' : yaCerro ? 'Ya terminó por hoy' : sinStock ? 'Agotado por hoy' : `Reservar · Bs ${bolsa.precioNuevo}`}
     </Button>
   )
 
@@ -99,8 +103,8 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
             </Enlace>
             <div className={FILA}>
               <Fila icono={<Clock aria-hidden />} flecha={false}>
-                {textoRecojo(bolsa, ahora)}
-                {(yaCerro || falta) && (
+                {quitada ? 'El negocio la quitó' : textoRecojo(bolsa, ahora)}
+                {!quitada && (yaCerro || falta) && (
                   <span className={`block text-sm ${falta ? 'font-bold text-ambar-ink' : 'font-normal text-muted-foreground'}`}>{yaCerro ? 'Esta comida era solo de hoy.' : falta}</span>
                 )}
               </Fila>
@@ -153,6 +157,7 @@ function Ficha({ bolsa }: { bolsa: BolsaConVendedor }) {
               </ul>
             </section>
           )}
+          <Reportar tipo="producto" id={bolsa.id} />
          </div>
         </div>
       </div>
@@ -182,13 +187,8 @@ export default function Detalle() {
       <div className="pagina py-6">
         <BackButton to="/" />
         <div className="mt-6">
-          {falla === 'sin-senal' ? (
-            <Vacio titulo="No pudimos cargar esta comida">
-              <p className="mt-1 text-sm text-muted-foreground">Parece que no hay señal. Revisa tu conexión y vuelve a intentar.</p>
-              <Button full className="mt-5" onClick={reintentar}>
-                Reintentar
-              </Button>
-            </Vacio>
+          {falla !== 'no-existe' ? (
+            <NoCargo que="esta comida" falla={falla} onReintentar={reintentar} />
           ) : (
             <Vacio titulo="Esta comida ya no está">
               <p className="mt-1 text-sm text-muted-foreground">Cada publicación dura solo el día. Mira qué hay ahora.</p>

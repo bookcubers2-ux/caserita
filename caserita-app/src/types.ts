@@ -116,6 +116,9 @@ export interface ReservaConBolsa extends Reserva {
 }
 
 export interface Opinion {
+  id: string
+  /** Un número que no dice quién es: sirve para dejar de ver lo que escribe esa persona. */
+  autor: string
   estrellas: number
   comentario: string
   fecha: string
@@ -131,6 +134,8 @@ export interface Publicacion {
   precioNormal?: number
   horario: string
   vendidas: number
+  /** Los Bs que sumaron esos pedidos: el precio pudo cambiar en el día. */
+  vendido: number
   /** Cuántos quedan para reservar. */
   disponibles: number
   /** cerrada = terminó el recojo; quitada = la casera la sacó de la venta. */
@@ -142,7 +147,7 @@ export interface Publicacion {
   imagen?: string
 }
 
-export type NuevaPublicacion = Omit<Publicacion, 'id' | 'vendidas' | 'disponibles' | 'estado'>
+export type NuevaPublicacion = Omit<Publicacion, 'id' | 'vendidas' | 'vendido' | 'disponibles' | 'estado'>
 
 /** Lo que el negocio cambia de algo que ya publicó: cuántos le quedan, el precio, la hora, o pausarlo. */
 export interface CambioPublicacion {
@@ -170,6 +175,8 @@ export interface Usuario extends DatosPersona {
   nombre: string
   /** Ya confirmó sus datos. Si no, se le preguntan al entrar. */
   completo: boolean
+  /** false = este celular ya no está adentro de una cuenta: cambió la contraseña o la borró en otro. */
+  conCuenta?: boolean
   /** 'puede' = entró con Google y todavía no tiene contraseña de Caserita, pero puede ponerle una. */
   contrasena: 'tiene' | 'puede' | 'no'
   ciudad: string
@@ -210,6 +217,8 @@ export interface CuentaCasera extends Saldo {
   porRevisar: number
   /** Últimos 30 días: en efectivo que el negocio marcó «No vino», y los que el cliente dice que sí recogió. */
   noVino: number
+  /** Los que el negocio canceló porque no los tenía. */
+  noTenia: number
   reclamos: number
 }
 

@@ -99,7 +99,7 @@ function PinNegocio({ pin, activo, onElegir }: { pin: Pin; activo: boolean; onEl
       aria-label={`${pin.vendedor.nombre}, ${pin.texto}`}
       className={`pin-mapa relative mb-2 flex items-center gap-1.5 rounded-full p-1 pr-3 text-sm font-extrabold shadow-lift ring-1 ring-black/5 ${color} ${activo ? 'scale-[1.18]' : ''}`}
     >
-      <Foto src={pin.foto} alt="" eager className={`size-8 rounded-full object-cover ${pin.agotado ? 'opacity-60 grayscale' : ''}`} />
+      <Foto src={pin.foto} alt="" eager mini className={`size-8 rounded-full object-cover ${pin.agotado ? 'opacity-60 grayscale' : ''}`} />
       <span className="whitespace-nowrap">{pin.texto}</span>
       <span aria-hidden className={`absolute left-1/2 top-full size-3 -translate-x-1/2 -translate-y-[60%] rotate-45 rounded-[3px] ${activo ? 'bg-brand' : pin.agotado ? 'bg-surface' : 'bg-card'}`} />
     </button>

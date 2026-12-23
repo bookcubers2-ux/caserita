@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Outlet, ScrollRestoration, useNavigation } from 'react-router-dom'
-import { WifiOff } from 'lucide-react'
+import { Clock, WifiOff } from 'lucide-react'
 import { horaCorta } from '../lib/horarios'
 import { useStore } from '../store'
 import ElegirLugar from '../components/ElegirLugar'
@@ -14,21 +14,28 @@ const BOTON = 'tap -my-1 shrink-0 rounded-full px-3 py-1 font-bold underline und
 /** Franja de arriba cuando no hay señal: lo que se ve puede no estar al día. */
 function Franja() {
   const { errorRed, cargando, actualizadoEn, refrescar } = useStore()
-  const sinSenal = Boolean(errorRed) && !cargando
-  const visible = sinSenal
+  const [probando, setProbando] = useState(false)
+  const visible = errorRed !== null && !cargando
 
   useEffect(() => {
     document.documentElement.classList.toggle('con-franja', visible)
     return () => document.documentElement.classList.remove('con-franja')
   }, [visible])
 
-  if (!sinSenal) return null
+  const reintentar = async () => {
+    setProbando(true)
+    await Promise.all([refrescar(), new Promise((r) => window.setTimeout(r, 500))])
+    setProbando(false)
+  }
+
+  if (!visible) return null
+  const que = errorRed === 'servidor' ? 'Hay mucha gente' : 'Sin señal'
   return (
     <div role="alert" className="sticky top-0 z-[60] flex h-10 items-center justify-center gap-2 bg-ambar px-4 text-sm font-semibold text-ink">
-      <WifiOff className="size-4 shrink-0" aria-hidden />
-      <span className="truncate">{actualizadoEn ? `Sin señal · datos de las ${horaCorta(actualizadoEn)}` : 'Sin señal'}</span>
-      <button type="button" onClick={() => void refrescar()} className={BOTON}>
-        Reintentar
+      {errorRed === 'servidor' ? <Clock className="size-4 shrink-0" aria-hidden /> : <WifiOff className="size-4 shrink-0" aria-hidden />}
+      <span className="truncate">{actualizadoEn ? `${que} · visto ${horaCorta(actualizadoEn)}` : que}</span>
+      <button type="button" disabled={probando} onClick={() => void reintentar()} className={BOTON}>
+        {probando ? 'Cargando…' : 'Reintentar'}
       </button>
     </div>
   )

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Bell, BellOff, BellRing, Check, Loader } from 'lucide-react'
-import { useAvisos, type EstadoAvisos, type Para } from '../lib/avisos'
+import { DONDE_ACTIVARLOS, useAvisos, type EstadoAvisos, type Para } from '../lib/avisos'
 import { useStore } from '../store'
 import Hoja from './Hoja'
+import { DISCRETO } from './estilos'
 import { Button } from './ui'
 
 /** Cómo se instala en iPhone: ahí, sin instalar, no hay avisos. */
@@ -31,7 +32,7 @@ function useActivar(para: Para) {
     try {
       const e = await activar()
       if (e === 'activos') mostrarToast(exito)
-      else if (e === 'bloqueados') mostrarToast('Los bloqueaste: actívalos en los ajustes del navegador')
+      else if (e === 'bloqueados') mostrarToast(DONDE_ACTIVARLOS)
     } catch {
       mostrarToast('No se pudieron activar. Intenta de nuevo')
     } finally {
@@ -76,7 +77,7 @@ export function ActivarAvisos({
           <b className="block text-sm text-ink">{bloqueados ? 'Avisos bloqueados' : titulo}</b>
           {(bloqueados || estado === 'instalar' || texto) && (
             <span className="block text-sm text-muted-foreground">
-              {bloqueados ? 'Actívalos en los ajustes del navegador.' : estado === 'instalar' ? 'En iPhone, primero instala la app.' : texto}
+              {bloqueados ? DONDE_ACTIVARLOS : estado === 'instalar' ? 'En iPhone, primero instala la app.' : texto}
             </span>
           )}
         </span>
@@ -94,6 +95,32 @@ export function ActivarAvisos({
       </div>
       {instalando && <ComoInstalar despues={despuesDeInstalar} onCerrar={() => setInstalando(false)} />}
     </div>
+  )
+}
+
+/** Apenas un negocio entra con su código: un solo botón para que le suenen los pedidos. Si ya los tiene, no sale. */
+export function PrimerosAvisos({ onCerrar }: { onCerrar: () => void }) {
+  const { estado, ocupado, tocar } = useActivar('negocio')
+  if (estado !== 'apagados' && !ocupado) return null
+  return (
+    <Hoja titulo="Que te suene cada pedido" onCerrar={onCerrar}>
+      {(cerrar) => (
+        <div className="space-y-5 text-center">
+          <span className="mx-auto grid size-24 place-items-center rounded-full bg-brand-soft text-brand-dark">
+            <BellRing className="size-11" strokeWidth={1.75} aria-hidden />
+          </span>
+          <p className="text-base text-muted-foreground">Te avisamos aunque tengas la app cerrada.</p>
+          <div className="space-y-2">
+            <Button full disabled={ocupado} onClick={() => void tocar('Listo: te va a sonar cada pedido').then(cerrar)}>
+              {ocupado && <Loader className="size-5 animate-spin" aria-hidden />} Activar avisos
+            </Button>
+            <button type="button" onClick={cerrar} className={DISCRETO}>
+              Ahora no
+            </button>
+          </div>
+        </div>
+      )}
+    </Hoja>
   )
 }
 
@@ -122,7 +149,7 @@ export function FilaAvisos({ className }: { className: string }) {
 
   const activos = estado === 'activos'
   const alTocar = async () => {
-    if (estado === 'bloqueados') return mostrarToast('Actívalos en los ajustes del navegador')
+    if (estado === 'bloqueados') return mostrarToast(DONDE_ACTIVARLOS)
     if (activos) {
       await apagar()
       return mostrarToast('Avisos apagados')

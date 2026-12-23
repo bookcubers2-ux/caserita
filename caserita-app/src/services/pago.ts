@@ -38,6 +38,9 @@ export const TITULAR_QR = 'Cristhian Mathias Vargas Menacho'
 /** Cada cuánto consulta la app si el pago ya fue verificado. */
 export const INTERVALO_SONDEO_MS = 5000
 
+/** Cada cuánto se miran los pedidos mientras se espera algo de ellos. */
+export const INTERVALO_PEDIDOS_MS = 12_000
+
 /** Cada cuánto pregunta si entró el pago de un QR creado para el pedido. */
 export const INTERVALO_COBRO_MS = 4000
 

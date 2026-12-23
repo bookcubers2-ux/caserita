@@ -449,13 +449,13 @@ const d1 = await conQr()
 espera((await enPanel(d1)).estadoPago === 'pendiente', 'la casera ve que falta pagar')
 remoto(d1).status = 'completed'
 espera((await enPanel(d1)).estadoPago === 'pendiente', 'no pregunta al banco cada vez que se refresca')
-pasan(20)
+pasan(35)
 espera((await enPanel(d1)).estadoPago === 'pagado', 'a los segundos la casera lo ve pagado')
 espera(avisos.filter((x) => x.includes('PAGO CONFIRMADO') && x.includes(d1)).length === 1, 'y avisa una vez por Telegram')
 
 const d2 = await conQr()
 remoto(d2).status = 'completed'
-pasan(20)
+pasan(35)
 const lista = (await api('GET', '/reservas', undefined, de(d2))).cuerpo as EnPanel[]
 espera(lista.find((x) => x.id === d2)?.estadoPago === 'pagado', 'el vecino también lo ve al abrir sus pedidos')
 
@@ -464,7 +464,7 @@ remoto(d3).status = 'expired'
 pasan(301)
 espera((await verCobro(d3)).estado === 'vencido', 'el QR vence sin pago')
 remoto(d3).status = 'completed'
-pasan(20)
+pasan(35)
 espera((await verCobro(d3)).estado === 'pagado', 'un pago que aparece después de vencer el QR se detecta')
 
 const d4 = await conQr()
@@ -472,7 +472,7 @@ remoto(d4).status = 'expired'
 pasan(301)
 await cobrar(d4)
 remoto(d4).status = 'completed'
-pasan(20)
+pasan(35)
 espera(remotos.has(`${d4}-2`) && (await verCobro(d4)).estado === 'pagado', 'también si ya había creado otro QR')
 
 const d5 = await conQr()
@@ -482,12 +482,12 @@ await enPanel(d5)
 pasan(601)
 await enPanel(d5)
 consultados.length = 0
-pasan(20)
+pasan(35)
 await api('GET', '/reservas', undefined, de(d5))
 espera(!consultados.includes(`${d5}-1`), 'por un QR que venció hace rato ya no se pregunta')
 
 const d6 = await conQr()
-pasan(20)
+pasan(35)
 sinRespuesta = true
 espera((await enPanel(d6))?.estadoPago === 'pendiente', 'si PagosYa no responde, el panel abre igual')
 sinRespuesta = false
@@ -511,7 +511,7 @@ const f2p = await enPanel(f2)
 espera(f2p.estado === 'entregada' && f2p.estadoPago === 'verificando' && (await admin2()).porRevisar === tras13.porRevisar + 1, 'dice que pagó con QR: se entrega y queda en revisión')
 espera(avisos.some((x) => x.includes('SIN PAGO CONFIRMADO') && x.includes(f2)) && botones.includes(`ok_${f2},no_${f2}`), 'y llega a Telegram con botones para responder')
 remoto(f2).status = 'completed'
-pasan(20)
+pasan(35)
 espera((await enPanel(f2)).estadoPago === 'pagado' && (await admin2()).ventasQr === tras13.ventasQr + 14, 'si el banco lo confirma después, cuenta como QR')
 await tocar(`no_${f2}`)
 espera((await enPanel(f2)).estadoPago === 'pagado', 'un botón viejo no deshace un pago confirmado')
@@ -1613,6 +1613,14 @@ console.log('30. con mucha gente y mala señal')
   remotos.get(cobro30!.id)!.status = 'completed'
   await avisar(cobro30!.id)
   espera(((await api('GET', `/reservas/${conQr30.cuerpo.id}`, undefined, quien('d'))).cuerpo as { estadoPago: string }).estadoPago === 'pagado', 'al pagarlo, el pedido queda pagado')
+  // El aviso de PagosYa se perdió: al volver de la app de su banco se pregunta en el acto, sin esperar los 30 segundos.
+  const perdido = await hacer('v', sopa.id, { metodoPago: 'qr' })
+  const cobroV = (volvio = '') => api('GET', `/reservas/${perdido.cuerpo.id}/cobro${volvio}`, undefined, quien('v'))
+  await api('POST', `/reservas/${perdido.cuerpo.id}/cobro`, undefined, quien('v'))
+  await cobroV()
+  remotos.get((await unaFila<{ id: string }>('SELECT id FROM cobros WHERE reserva_id = $1', [perdido.cuerpo.id]))!.id)!.status = 'completed'
+  pasan(6)
+  espera(((await cobroV()).cuerpo as Cobro).estado === 'pendiente' && ((await cobroV('?volvio=1')).cuerpo as Cobro).estado === 'pagado', 'al volver del banco se entera en el acto')
   espera(ultimo(celNegocio)?.titulo.startsWith('Pedido nuevo') === true, 'y al negocio le suena')
   await preparar('e', 2)
   const distinto = await hacer('e', sopa.id, { metodoPago: 'qr', cantidad: 1 })

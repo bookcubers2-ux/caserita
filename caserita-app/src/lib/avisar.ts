@@ -5,14 +5,17 @@ let audio: AudioContext | null = null
 export function prepararSonido() {
   try {
     audio ??= new AudioContext()
-    if (audio.state === 'suspended') void audio.resume()
+    // El iPhone lo deja «interrupted» después de una llamada o de bloquear la pantalla.
+    if (audio.state !== 'running') void audio.resume().catch(() => undefined)
   } catch {
     // Sin sonido: queda el aviso en pantalla y la vibración.
   }
 }
 
-export function sonar() {
+export async function sonar() {
   prepararSonido()
+  // Despertarlo toma un instante: si no se lo espera, el primer pedido no suena.
+  if (audio && audio.state !== 'running') await Promise.race([audio.resume(), new Promise((r) => setTimeout(r, 1000))]).catch(() => undefined)
   if (!audio || audio.state !== 'running') return
   const inicio = audio.currentTime
   // Una sola vez duraba un instante y se perdía en una cocina con ruido.

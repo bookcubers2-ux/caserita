@@ -276,7 +276,7 @@ export default function Home() {
                       className="tap flex w-[4.75rem] flex-col items-center gap-1.5"
                     >
                       <span className={`grid size-16 place-items-center overflow-hidden rounded-full bg-brand-soft ring-offset-2 ring-offset-background ${activa ? 'ring-[3px] ring-brand' : ''}`}>
-                        {c ? <Foto src={CATEGORIA[c].foto} alt="" eager className="size-full object-cover" /> : <Simbolo className="h-8 w-auto text-brand" />}
+                        {c ? <Foto src={CATEGORIA[c].foto} alt="" eager mini className="size-full object-cover" /> : <Simbolo className="h-8 w-auto text-brand" />}
                       </span>
                       <span className={`text-center text-sm leading-tight ${activa ? 'font-extrabold text-brand-dark' : 'font-semibold text-ink'}`}>{c ? CATEGORIA[c].nombre : 'Todo'}</span>
                     </button>

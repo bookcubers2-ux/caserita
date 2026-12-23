@@ -30,7 +30,13 @@ self.addEventListener('push', (evento) => {
   } catch {
     aviso = { texto: evento.data ? evento.data.text() : '' }
   }
-  evento.waitUntil(
+  // Si la app está abierta, que se ponga al día en el acto.
+  const contar = self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((ventanas) => ventanas.forEach((v) => v.postMessage({ tipo: 'aviso' })))
+    .catch(() => {})
+  evento.waitUntil(Promise.all([
+    contar,
     self.registration.showNotification(aviso.titulo || 'Caserita', {
       body: aviso.texto || '',
       icon: '/pwa-192.png',
@@ -42,7 +48,7 @@ self.addEventListener('push', (evento) => {
       vibrate: [200, 100, 200],
       data: { url: aviso.url || '/' },
     }),
-  )
+  ]))
 })
 
 // Al tocarlo: si Caserita ya está abierta se usa esa ventana; si no, se abre en la pantalla del aviso.

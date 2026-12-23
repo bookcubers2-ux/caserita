@@ -6,11 +6,11 @@ import { borrar, guardarTexto } from '../lib/almacen'
 import { prepararSonido, sonar } from '../lib/avisar'
 import { enlaceWhatsApp } from '../lib/celular'
 import { vibrar } from '../lib/compartir'
-import { sincronizarAvisos } from '../lib/avisos'
+import { sincronizarAvisos, useAvisos } from '../lib/avisos'
 import { useIr } from '../lib/navegar'
 import { useSondeo, useStore } from '../store'
 import Confirmar from '../components/Confirmar'
-import { ActivarAvisos } from '../components/Avisos'
+import { ActivarAvisos, PrimerosAvisos } from '../components/Avisos'
 import EntrarNegocio from '../components/EntrarNegocio'
 import Hoja from '../components/Hoja'
 import Logotipo from '../components/Logotipo'
@@ -73,6 +73,9 @@ export default function MarcoPanel() {
   const { sesion, pedidosVendedor, panelListo, cargarPedidosVendedor, salirVendedor, mostrarToast } = useStore()
   const [menu, setMenu] = useState(false)
   const [saliendo, setSaliendo] = useState(false)
+  // Recién puso su código: lo primero es que le suenen los pedidos, no buscarlo después.
+  const [recien, setRecien] = useState(!sesion)
+  const conAvisos = useAvisos('negocio').estado === 'activos'
   const vistos = useRef<Set<string> | null>(null)
   const porEntregar = pedidosVendedor.filter((r) => r.estado === 'activa').length
 
@@ -81,13 +84,13 @@ export default function MarcoPanel() {
     guardarTexto(CLAVE_MODO, 'negocio')
     void cargarPedidosVendedor()
     void sincronizarAvisos(['negocio'])
-    // El navegador solo deja sonar después de un toque.
-    document.addEventListener('pointerdown', prepararSonido, { once: true })
-    return () => document.removeEventListener('pointerdown', prepararSonido)
+    // El navegador solo deja sonar después de un toque, y al volver de otra app hay que despertarlo otra vez.
+    document.addEventListener('click', prepararSonido)
+    return () => document.removeEventListener('click', prepararSonido)
   }, [sesion, cargarPedidosVendedor])
 
-  // Con el panel abierto, los pedidos nuevos llegan solos.
-  useSondeo(Boolean(sesion), 8000, cargarPedidosVendedor)
+  // Con el panel abierto, los pedidos nuevos llegan solos. Con avisos, cada uno ya despierta al panel: esto es el respaldo.
+  useSondeo(Boolean(sesion), conAvisos ? 30_000 : 10_000, cargarPedidosVendedor)
 
   // Un pedido que no estaba: suena, vibra y se avisa, esté en la pestaña que esté.
   useEffect(() => {
@@ -98,7 +101,7 @@ export default function MarcoPanel() {
     const nuevos = vistos.current ? pedidosVendedor.filter((r) => r.estado === 'activa' && !vistos.current!.has(r.id)) : []
     vistos.current = new Set(pedidosVendedor.map((r) => r.id))
     if (nuevos.length === 0) return
-    sonar()
+    void sonar()
     vibrar([200, 100, 200])
     mostrarToast(nuevos.length === 1 ? `Pedido nuevo: ${nuevos[0].codigo}` : `${nuevos.length} pedidos nuevos`)
   }, [pedidosVendedor, panelListo, mostrarToast])
@@ -178,6 +181,8 @@ export default function MarcoPanel() {
         <div className="mx-auto flex h-[var(--nav)] max-w-lg">{pestana(false)}</div>
       </nav>
 
+      {recien && <PrimerosAvisos onCerrar={() => setRecien(false)} />}
+
       {menu && (
         <Hoja
           titulo={sesion.vendedor.nombre}
@@ -197,6 +202,7 @@ export default function MarcoPanel() {
                   si="Sí, salir"
                   onSi={async () => {
                     borrar(CLAVE_MODO)
+                    setRecien(true)
                     salirVendedor()
                   }}
                   onCerrar={() => setSaliendo(false)}

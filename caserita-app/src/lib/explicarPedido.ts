@@ -12,6 +12,9 @@ interface Explicacion {
 export const puedeResponder = (r: Reserva) =>
   r.estado === 'no_vino' && !r.clienteDijo && Boolean(r.responderHasta) && Date.now() < r.responderHasta!
 
+/** Lo recogió, o lo pagó y el negocio se olvidó de marcarlo. */
+export const puedeCalificar = (r: Reserva) => r.estado === 'entregada' || (r.estado === 'sin_recoger' && r.estadoPago === 'pagado')
+
 /** En qué quedó un pedido, dicho para el vecino. Se lee igual en la lista y en la ficha. */
 export function explicarPedido(r: Reserva): Explicacion {
   const e = segunEstado(r)
@@ -31,12 +34,10 @@ function segunEstado(r: Reserva): Explicacion {
       return { corto: 'Sin pagar', titulo: 'Se acabó el tiempo para pagar', detalle: 'La comida volvió a la venta.' }
     case 'sin_recoger':
       return {
-        corto: 'Sin recoger',
-        titulo: 'No recogiste tu pedido',
-        detalle:
-          r.estadoPago === 'pagado'
-            ? 'El horario ya terminó. El negocio te lo guardó, por eso el dinero no se devuelve.'
-            : 'El horario ya terminó. Si otro día no puedes ir, cancela antes: así otro vecino aprovecha la comida.',
+        corto: 'Terminó el horario',
+        titulo: 'Terminó el horario de recojo',
+        // El negocio puede haberse olvidado de marcarlo: no se le dice «no fuiste» a quien sí fue.
+        detalle: r.estadoPago === 'pagado' ? 'Si lo recogiste, cuéntanos qué tal. Si no fuiste, el dinero no se devuelve.' : 'Si otro día no puedes ir, cancela antes.',
       }
     case 'no_vino':
       if (puedeResponder(r)) return { corto: '¿Lo recogiste?', titulo: '¿Recogiste tu pedido?', detalle: 'El negocio dice que no fuiste.' }

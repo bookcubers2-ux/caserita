@@ -13,6 +13,7 @@
     "test:api": "tsx server/prueba.ts"
   },
   "dependencies": {
+    "@fontsource/poppins": "^5.3.1",
     "@neondatabase/serverless": "^1.2.0",
     "lucide-react": "^1.27.0",
     "maplibre-gl": "^6.23.1",

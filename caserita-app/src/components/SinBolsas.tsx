@@ -1,12 +1,13 @@
-import { MessageCircle, SearchX, WifiOff } from 'lucide-react'
+import { MessageCircle, SearchX } from 'lucide-react'
 import { WHATSAPP_CASERITA } from '../data/contacto'
 import { enlaceWhatsApp } from '../lib/celular'
 import { useLugar } from '../lugar'
 import { useStore } from '../store'
 import { usePuedeAvisar } from '../lib/avisos'
 import { AvisameCuandoHaya } from './Avisos'
+import NoCargo from './NoCargo'
 import Simbolo from './Simbolo'
-import { Button, EnlaceExterno, GhostButton, LinkButton, Vacio } from './ui'
+import { EnlaceExterno, GhostButton, LinkButton, Vacio } from './ui'
 
 /** Lo que se ve cuando no hay comida que mostrar. Dice por qué: sin señal, por el filtro o porque todavía nadie publicó. */
 export default function SinBolsas({ filtrando = false, onLimpiar }: { filtrando?: boolean; onLimpiar?: () => void }) {
@@ -27,16 +28,7 @@ export default function SinBolsas({ filtrando = false, onLimpiar }: { filtrando?
     )
   }
 
-  if (errorRed) {
-    return (
-      <Vacio icono={<WifiOff className="size-8" aria-hidden />} titulo="No pudimos cargar la comida">
-        <p className="mt-1 text-sm text-muted-foreground">Revisa tu conexión.</p>
-        <Button full className="mt-5" onClick={() => void refrescar()}>
-          Reintentar
-        </Button>
-      </Vacio>
-    )
-  }
+  if (errorRed) return <NoCargo que="la comida" falla={errorRed} onReintentar={refrescar} />
 
   const aviso = `Hola, quiero que me avisen cuando haya comida en Caserita.${lugar ? ` Estoy por ${lugar.nombre.replace(/^Cerca de /, '')}.` : ''}`
 

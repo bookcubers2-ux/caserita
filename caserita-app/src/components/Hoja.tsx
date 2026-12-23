@@ -34,6 +34,7 @@ export default function Hoja({
 
   useEffect(() => {
     const hoja = ref.current!
+    const antes = document.activeElement
     if (!hoja.open) hoja.showModal()
     const raiz = document.documentElement
     raiz.classList.add('sin-scroll')
@@ -43,14 +44,24 @@ export default function Hoja({
     const acomodar = () => {
       const tapado = vista ? window.innerHeight - vista.height - vista.offsetTop : 0
       // Menos que esto no es un teclado, es la barra del navegador.
-      hoja.style.setProperty('--teclado', tapado > 120 ? `${Math.round(tapado)}px` : '0px')
+      const conTeclado = tapado > 120
+      hoja.style.setProperty('--teclado', conTeclado ? `${Math.round(tapado)}px` : '0px')
+      // En lo que queda de pantalla no entran el casillero y el botón de abajo: todo baja junto.
+      hoja.classList.toggle('con-teclado', conTeclado)
     }
-    vista?.addEventListener('resize', acomodar)
+    const alCambiar = () => {
+      acomodar()
+      const casillero = document.activeElement
+      if (hoja.classList.contains('con-teclado') && casillero && casillero !== hoja && hoja.contains(casillero)) casillero.scrollIntoView({ block: 'center' })
+    }
+    vista?.addEventListener('resize', alCambiar)
     vista?.addEventListener('scroll', acomodar)
     return () => {
       raiz.classList.remove('sin-scroll')
-      vista?.removeEventListener('resize', acomodar)
+      vista?.removeEventListener('resize', alCambiar)
       vista?.removeEventListener('scroll', acomodar)
+      // Quien usa teclado o lector de pantalla sigue donde estaba. A un casillero no: se abriría el teclado.
+      if (antes instanceof HTMLElement && antes.isConnected && !antes.matches('input, textarea')) antes.focus({ preventScroll: true })
     }
   }, [])
 

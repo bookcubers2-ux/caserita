@@ -14,6 +14,7 @@ export default function Foto({
   eager = false,
   style,
   viva = false,
+  mini = false,
 }: {
   src: string
   alt: string
@@ -22,6 +23,8 @@ export default function Foto({
   style?: CSSProperties
   /** true = es la foto que crece al pasar de la tarjeta a la ficha. */
   viva?: boolean
+  /** true = se ve chiquita: de las fotos de la app se baja la versión de 7 KB y no la de 60. */
+  mini?: boolean
 }) {
   const [fallo, setFallo] = useState(false)
   const marca = viva ? { 'data-foto-viva': '' } : {}
@@ -36,7 +39,7 @@ export default function Foto({
 
   return (
     <img
-      src={urlFoto(src)}
+      src={urlFoto(mini ? src.replace(/^\/img\//, '/img/mini/') : src)}
       alt={alt}
       width={720}
       height={540}

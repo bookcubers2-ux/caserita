@@ -8,7 +8,8 @@ import { Chip } from '../../components/ui'
 /** Unidades de una sola publicación. Es el mismo tope que tiene el servidor. */
 const CANTIDAD_MAX = 200
 
-const soloNumeros = (texto: string, largo: number) => texto.replace(/\D/g, '').slice(0, largo)
+/** Con la coma o el punto adentro: si se borrara, «9.50» quedaría en 950. Que no lleve centavos se dice abajo. */
+const soloPrecio = (texto: string) => (/^\d*[.,]?\d*/.exec(texto.replace(/[^\d.,]/g, ''))?.[0] ?? '').replace(',', '.').slice(0, 5)
 
 const REDONDO =
   'tap grid shrink-0 place-items-center rounded-full border-2 border-brand bg-card text-brand-dark transition-transform active:scale-95 disabled:border-border disabled:text-muted-foreground/50 disabled:active:scale-100'
@@ -68,7 +69,7 @@ export function CasilleroPrecio({
         inputMode="numeric"
         autoComplete="off"
         value={valor}
-        onChange={(e) => onCambiar(soloNumeros(e.target.value, 3))}
+        onChange={(e) => onCambiar(soloPrecio(e.target.value))}
         placeholder={ejemplo}
         // El tamaño va en style: la regla de 16 px de los casilleros le gana a las clases.
         style={{ fontSize: '2.25rem', lineHeight: '2.75rem' }}
@@ -81,6 +82,9 @@ export function CasilleroPrecio({
 /** Para lo que cuesta menos del mínimo, o más del tope: cómo venderlo igual. */
 export function AvisoPaquete({ precio }: { precio: number }) {
   if (!(precio > 0) || precioValido(precio)) return null
+  if (!Number.isInteger(precio)) {
+    return <p className="rounded-2xl bg-ambar-soft p-4 text-sm font-semibold text-ambar-ink">Sin centavos: pon Bs {Math.max(PRECIO_MIN, Math.floor(precio))} o Bs {Math.max(PRECIO_MIN, Math.ceil(precio))}.</p>
+  }
   return (
     <p className="rounded-2xl bg-ambar-soft p-4 text-sm font-semibold text-ambar-ink">
       {precio < PRECIO_MIN

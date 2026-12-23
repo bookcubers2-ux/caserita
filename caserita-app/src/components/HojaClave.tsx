@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { sincronizarAvisos } from '../lib/avisos'
 import * as api from '../services/api'
 import { useStore, useUsuario } from '../store'
 import Hoja from './Hoja'
@@ -33,6 +34,7 @@ export default function HojaClave({ onCerrar }: { onCerrar: () => void }) {
           try {
             await api.cambiarClave(actual, nueva)
             mostrarToast(tiene ? 'Cambiaste tu contraseña' : 'Contraseña creada')
+            void sincronizarAvisos(['pedidos', 'novedades'])
             void refrescar()
             return cerrar()
           } catch (e) {

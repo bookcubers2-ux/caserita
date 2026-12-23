@@ -19,7 +19,7 @@ function Estrellas({ valor, onChange }: { valor: number; onChange: (n: number) =
           onClick={() => onChange(n)}
           className="tap grid size-14 place-items-center rounded-full transition-transform active:scale-90"
         >
-          <Star className={`size-10 ${n <= valor ? 'fill-ambar text-ambar' : 'text-border'}`} aria-hidden />
+          <Star className={`size-10 ${n <= valor ? 'fill-ambar text-ambar' : 'text-muted-foreground/60'}`} aria-hidden />
         </button>
       ))}
     </div>

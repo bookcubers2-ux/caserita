@@ -47,7 +47,7 @@ interface ReservaInterna extends Reserva {
   actualizadaEn: number
 }
 
-interface OpinionInterna extends Opinion {
+interface OpinionInterna extends Omit<Opinion, 'id' | 'autor'> {
   vendedorId: string
   reservaId: string
 }
@@ -82,7 +82,7 @@ const DE_OTROS_DIAS: Record<string, Publicacion[]> = {
     { id: 'antes-1', titulo: 'Bowl del día', descripcion: 'Arroz, garbanzos, verduras y pollo. Una porción.', categoria: 'Almuerzo', imagen: '/img/bowl.jpg', cantidad: 5, precio: 16, precioNormal: 35 },
     { id: 'antes-2', titulo: 'Almuerzo completo', descripcion: 'Sopa y segundo. Una porción.', categoria: 'Almuerzo', imagen: '/img/almuerzo.jpg', cantidad: 8, precio: 12, precioNormal: 25 },
     { id: 'antes-3', titulo: 'Torta de chocolate', descripcion: 'Una porción con crema.', categoria: 'Repostería', imagen: '/img/torta.jpg', cantidad: 4, precio: 10, precioNormal: 22 },
-  ].map((p) => ({ ...p, categoria: p.categoria as Categoria, horario: '20:00-22:00', vendidas: p.cantidad, disponibles: 0, estado: 'cerrada' })),
+  ].map((p) => ({ ...p, categoria: p.categoria as Categoria, horario: '20:00-22:00', vendidas: p.cantidad, vendido: p.cantidad * p.precio, disponibles: 0, estado: 'cerrada' })),
 }
 
 function estadoInicial(): Estado {
@@ -208,7 +208,7 @@ export async function getNegocio(id: string): Promise<Vendedor> {
 export async function getOpiniones(vendedorId: string): Promise<Opinion[]> {
   return estado.opiniones
     .filter((o) => o.vendedorId === vendedorId)
-    .map(({ estrellas, comentario, fecha, nombre }) => ({ estrellas, comentario, fecha, nombre }))
+    .map(({ estrellas, comentario, fecha, nombre }, i) => ({ id: `${vendedorId}-${i}`, autor: nombre, estrellas, comentario, fecha, nombre }))
     .reverse()
 }
 
@@ -388,6 +388,8 @@ function vendedorActual(): string {
   return estado.vendedorActual
 }
 
+const pedidosDe = (b: BolsaInterna) => estado.reservas.filter((r) => r.bolsaId === b.id && (r.estado === 'activa' || r.estado === 'entregada'))
+
 const armarPublicacion = (b: BolsaInterna): Publicacion => ({
   id: b.id,
   categoria: b.categoria,
@@ -395,9 +397,8 @@ const armarPublicacion = (b: BolsaInterna): Publicacion => ({
   precio: b.precioNuevo,
   precioNormal: b.precioViejo > b.precioNuevo ? b.precioViejo : undefined,
   horario: `${b.recojoInicio}-${b.recojoFin}`,
-  vendidas: estado.reservas
-    .filter((r) => r.bolsaId === b.id && (r.estado === 'activa' || r.estado === 'entregada'))
-    .reduce((s, r) => s + r.cantidad, 0),
+  vendidas: pedidosDe(b).reduce((s, r) => s + r.cantidad, 0),
+  vendido: pedidosDe(b).reduce((s, r) => s + r.total, 0),
   disponibles: b.disponibles,
   titulo: b.titulo,
   descripcion: b.descripcion,

@@ -92,7 +92,7 @@ function Tarjeta({ c, pct, onSaldar }: { c: CuentaCasera; pct: number; onSaldar:
         </>
       )}
 
-      {(c.sinRecoger > 0 || c.porEntregar > 0 || c.porRevisar > 0 || c.noVino > 0 || c.reclamos > 0) && (
+      {(c.sinRecoger > 0 || c.porEntregar > 0 || c.porRevisar > 0 || c.noVino > 0 || c.noTenia > 0 || c.reclamos > 0) && (
         <ul className="space-y-1.5 text-sm text-muted-foreground">
           {c.sinRecoger > 0 && (
             <li>Ya suma {plural(c.sinRecoger, 'pedido pagado que el vecino no vino', 'pedidos pagados que nadie vino')} a recoger.</li>
@@ -108,6 +108,7 @@ function Tarjeta({ c, pct, onSaldar }: { c: CuentaCasera; pct: number; onSaldar:
           )}
           {/* El efectivo marcado «No vino» no paga comisión: si se repite mucho, conviene preguntar. */}
           {c.noVino > 0 && <li>En 30 días marcó «No vino» en {plural(c.noVino, 'pedido en efectivo', 'pedidos en efectivo')}.</li>}
+          {c.noTenia > 0 && <li>En 30 días dijo «No lo tengo» en {plural(c.noTenia, 'pedido', 'pedidos')}.</li>}
           {c.reclamos > 0 && (
             <li className="flex gap-2 font-semibold text-ambar-ink">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />

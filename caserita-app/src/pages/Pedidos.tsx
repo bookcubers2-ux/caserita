@@ -1,14 +1,15 @@
-import { ChevronRight, Receipt, Star, WifiOff } from 'lucide-react'
+import { ChevronRight, Receipt, Star } from 'lucide-react'
 import type { ReservaConBolsa } from '../types'
 import { useSondeo, useStore } from '../store'
 import { explicarPedido } from '../lib/explicarPedido'
 import { horaCorta } from '../lib/horarios'
 import { cuandoRecoge, queLleva } from '../lib/producto'
 import { useTitulo } from '../lib/useTitulo'
-import { INTERVALO_SONDEO_MS } from '../services/pago'
+import { INTERVALO_PEDIDOS_MS } from '../services/pago'
 import Foto from '../components/Foto'
+import NoCargo from '../components/NoCargo'
 import { TARJETA } from '../components/estilos'
-import { Button, Enlace, LinkButton, Skeleton, Vacio } from '../components/ui'
+import { Enlace, LinkButton, Skeleton, Vacio } from '../components/ui'
 
 /** Un pedido en pie: qué es, hasta cuándo y su código. Lo demás está en su pantalla. */
 function EnCurso({ reserva }: { reserva: ReservaConBolsa }) {
@@ -70,14 +71,14 @@ function Anterior({ reserva }: { reserva: ReservaConBolsa }) {
 }
 
 export default function Pedidos() {
-  const { reservas, cargando, errorRed, actualizadoEn, refrescar } = useStore()
+  const { reservas, cargando, errorRed, actualizadoEn, refrescar, refrescarReservas } = useStore()
   const visibles = reservas.filter((r) => r.bolsa)
   const activas = visibles.filter((r) => r.estado === 'activa')
   const anteriores = visibles.filter((r) => r.estado !== 'activa')
 
   useTitulo('Mis pedidos · Caserita', 'Tus pedidos por recoger, con su código, y los anteriores.')
   // Con pedidos en pie, la lista se entera sola si entra un pago o el negocio entrega.
-  useSondeo(activas.length > 0, INTERVALO_SONDEO_MS * 2)
+  useSondeo(activas.length > 0, INTERVALO_PEDIDOS_MS, refrescarReservas)
 
   return (
     <div className="pagina space-y-6 pb-8 pt-5">
@@ -91,12 +92,7 @@ export default function Pedidos() {
           </div>
         ) : errorRed && actualizadoEn === null ? (
           // Sin señal y sin nada guardado: no se puede afirmar que no reservó nada.
-          <Vacio icono={<WifiOff className="size-8" aria-hidden />} titulo="No pudimos cargar tus pedidos">
-            <p className="mt-1 text-sm text-muted-foreground">Revisa tu conexión.</p>
-            <Button full className="mt-5" onClick={() => void refrescar()}>
-              Reintentar
-            </Button>
-          </Vacio>
+          <NoCargo que="tus pedidos" falla={errorRed} onReintentar={refrescar} />
         ) : (
           <Vacio icono={<Receipt className="size-8" aria-hidden />} titulo="Todavía no tienes pedidos">
             <div className="mt-5">
