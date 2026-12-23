@@ -6,7 +6,11 @@ name: Vigilar Caserita
 
 on:
   schedule:
-    - cron: '3-59/10 * * * *'
+    - cron: '3,13,23,33,43,53 * * * *'
+  # Al cambiar este archivo corre una vez, para comprobar que funciona.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vigilar.yml']
   workflow_dispatch:
 
 permissions: {}
