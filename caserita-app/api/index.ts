@@ -14,7 +14,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Nunca dejar que la función muera sin decir por qué: el error llega como JSON.
     console.error('[api] fallo no controlado', e)
     res.setHeader('Cache-Control', 'no-store')
-    return res.status(500).json({ error: 'La API de Caserita falló al arrancar', detalle: e instanceof Error ? e.message.slice(0, 300) : String(e) })
+    return res.status(500).json({ error: 'Algo salió mal en el servidor de Caserita. Intenta de nuevo' })
   }
 }
 
@@ -73,7 +73,7 @@ async function atender(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Content-Type', r.imagen.tipo)
     return res.status(200).end(r.imagen.bytes)
   }
-  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('Cache-Control', r.cache ?? 'no-store')
   if (r.status === 204 || r.cuerpo === undefined) return res.status(r.status).end()
   // Respuesta escrita a mano en UTF-8 por la misma razón.
   res.statusCode = r.status

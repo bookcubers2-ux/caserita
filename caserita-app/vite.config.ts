@@ -39,19 +39,30 @@ export default defineConfig({
       workbox: {
         // Las fotos no se bajan todas al instalar: cada una se guarda la primera vez que se ve.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        globIgnores: ['actualizar.js'],
+        // El motor del mapa pesa más que toda la app: se guarda cuando alguien abre el mapa, no al instalar.
+        globIgnores: ['actualizar.js', '**/MapaReal-*'],
         cleanupOutdatedCaches: true,
         importScripts: ['/actualizar.js'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            // Tiles del mapa: se guardan para que el mapa siga viéndose aunque
-            // la sala del pitch tenga mala señal.
-            urlPattern: /^https:\/\/tile\.openstreetmap\.org\/.*/i,
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/assets\/(MapaReal|maplibre)/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: { cacheName: 'mapa-motor', expiration: { maxEntries: 6 } },
+          },
+          {
+            // Dice en qué dirección están los trozos de esta semana: sale el guardado y se renueva por detrás.
+            urlPattern: /^https:\/\/tiles\.openfreemap\.org\/planet$/i,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'mapa-indice' },
+          },
+          {
+            // Trozos y letras del mapa: con mala señal, lo que ya se vio sigue ahí.
+            urlPattern: /^https:\/\/tiles\.openfreemap\.org\/.+/i,
             handler: 'CacheFirst',
             options: {
-              cacheName: 'mapa-tiles',
+              cacheName: 'mapa-trozos',
               expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 30 },
               cacheableResponse: { statuses: [0, 200] },
             },

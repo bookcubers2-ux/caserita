@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 /**
  * Escucha una media query. Se usa para montar UNA sola versión de las
  * pantallas que llevan mapa: dejar la otra escondida con CSS crearía un
- * segundo mapa de Leaflet descargando tiles a la vez.
+ * segundo mapa cargando a la vez.
  */
 export function useMedia(consulta: string): boolean {
   const [coincide, setCoincide] = useState(

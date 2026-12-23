@@ -15,13 +15,15 @@ export const telegramConfigurado = () => Boolean(TOKEN() && CHAT())
 /** Última descripción de error que devolvió Telegram, para diagnosticar desde la API. */
 export let ultimoError = ''
 
-async function llamar(metodo: string, cuerpo: BodyInit, json = true): Promise<Record<string, unknown>> {
+async function llamar(metodo: string, cuerpo: BodyInit, json = true, tope = 5_000): Promise<Record<string, unknown>> {
   if (!TOKEN()) return { ok: false, description: 'Telegram sin configurar' }
   try {
     const res = await fetch(`https://api.telegram.org/bot${TOKEN()}/${metodo}`, {
       method: 'POST',
       headers: json ? { 'Content-Type': 'application/json; charset=utf-8' } : undefined,
       body: cuerpo,
+      // Si Telegram se cuelga, nadie se queda esperando: el pedido ya está guardado.
+      signal: AbortSignal.timeout(tope),
     })
     const r = (await res.json()) as Record<string, unknown>
     if (!r.ok) {
@@ -66,7 +68,7 @@ export async function enviarFoto(
   form.append('parse_mode', 'HTML')
   if (botones) form.append('reply_markup', JSON.stringify(botones))
   form.append('photo', new Blob([bytes.buffer as ArrayBuffer], { type: mime }), nombre)
-  const r = await llamar('sendPhoto', form, false)
+  const r = await llamar('sendPhoto', form, false, 15_000)
   const m = r.result as { message_id?: number; photo?: { file_id: string }[] } | undefined
   const fotos = m?.photo ?? []
   return { messageId: m?.message_id ?? null, fileId: fotos.length ? fotos[fotos.length - 1].file_id : null }

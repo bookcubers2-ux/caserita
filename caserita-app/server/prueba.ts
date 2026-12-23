@@ -13,6 +13,8 @@ delete process.env.PAGOSYA_API_KEY
 delete process.env.PAGOSYA_WEBHOOK_SECRET
 delete process.env.PAGOSYA_BILLING_TOKEN
 process.env.PAGOSYA_URL = 'https://pagosya.prueba'
+// El reloj de la prueba casi no avanza: con el límite real se acabaría enseguida. El límite se prueba aparte, en la 30.
+process.env.PAGOSYA_POR_MINUTO = '100000'
 
 import { createDecipheriv, createECDH, createHmac, createPublicKey, hkdfSync, randomBytes, verify, type ECDH } from 'node:crypto'
 const { manejar } = await import('./app.ts')
@@ -320,6 +322,7 @@ process.env.PAGOSYA_WEBHOOK_SECRET = 'secreto-prueba'
 process.env.CASERITA_SECRETO = 'caserita-dev' // la misma clave de antes: si no, se usaría la del bot
 process.env.TELEGRAM_BOT_TOKEN = 't'
 process.env.TELEGRAM_CHAT_ID = '1'
+process.env.TELEGRAM_WEBHOOK_SECRET = 'secreto-telegram'
 espera(await automatico(), 'con clave real se enciende')
 
 const ajenoCobro = await api('POST', `/reservas/${a1.id}/cobro`, undefined, { 'x-cliente-id': 'otro-cliente-0002' })
@@ -439,7 +442,8 @@ const conQrDe = async (bolsa: string) => {
 }
 const conQr = () => conQrDe(amplia.id)
 const remoto = (id: string, intento = 1) => remotos.get(`${id}-${intento}`)!
-const tocar = (dato: string) => api('POST', '/telegram/webhook', { callback_query: { id: 'x', data: dato, message: { message_id: 7, chat: { id: 1 } } } })
+const tocar = (dato: string, chat: string | undefined = process.env.TELEGRAM_CHAT_ID, secreto = 'secreto-telegram') =>
+  api('POST', '/telegram/webhook', { callback_query: { id: 'x', data: dato, message: { message_id: 7, chat: { id: chat } } } }, { 'x-telegram-bot-api-secret-token': secreto })
 
 const d1 = await conQr()
 espera((await enPanel(d1)).estadoPago === 'pendiente', 'la casera ve que falta pagar')
@@ -817,12 +821,16 @@ espera(otroCodigo !== rosa.codigo && (await entra(rosa.codigo)).status === 401, 
 espera((await api('GET', '/vendedor/pedidos', undefined, tokenRosa)).status === 401, 'y el celular que entró con él queda afuera')
 const tokenRosa2 = { 'x-vendedor-token': ((await entra(otroCodigo)).cuerpo as { token: string }).token }
 await cambiar({ activo: false })
-espera(!(await enLista(deRosa)) && (await entra(otroCodigo)).status === 401 && (await api('GET', '/vendedor/pedidos', undefined, tokenRosa2)).status === 401, 'en pausa no vende ni puede entrar')
+espera(!(await enLista(deRosa)) && (await entra(otroCodigo)).status === 200 && (await api('GET', '/vendedor/pedidos', undefined, tokenRosa2)).status === 200, 'en pausa no vende, pero entra a ver y marcar los pedidos que ya tenía')
+espera((await api('POST', '/publicaciones', { categoria: 'Cena', cantidad: 2, precio: 14, horario: '13:00-16:00' }, tokenRosa2)).status === 403, 'y no puede poner nada a la venta')
 await cambiar({ activo: true })
 espera((await enLista(deRosa)) && (await api('GET', '/vendedor/pedidos', undefined, tokenRosa2)).status === 200, 'y al reactivarla vuelve todo')
 const prueba = []
-for (let i = 0; i < 11; i++) prueba.push((await entra(otroCodigo === '00000000' ? '00000001' : '00000000', '10.0.0.9')).status)
-espera(prueba.slice(0, 10).every((x) => x === 401) && prueba[10] === 429, 'quien prueba códigos se bloquea al décimo intento')
+const espera30: number[] = []
+for (let i = 0; i < 30; i++) espera30.push((await entra(otroCodigo, '10.0.0.8')).status)
+espera(espera30.every((x) => x === 200), 'entrar bien muchas veces desde la misma red no frena a nadie')
+for (let i = 0; i < 21; i++) prueba.push((await entra(otroCodigo === '00000000' ? '00000001' : '00000000', '10.0.0.9')).status)
+espera(prueba.slice(0, 20).every((x) => x === 401) && prueba[20] === 429, 'quien prueba códigos se bloquea a los 20 equivocados')
 espera((await entra(otroCodigo, '10.0.0.9')).status === 429 && (await entra(otroCodigo, '10.0.0.2')).status === 200, 'solo esa conexión, no las demás')
 pasan(15 * 60 + 1)
 espera((await entra(otroCodigo, '10.0.0.9')).status === 200, 'y a los 15 minutos puede volver a probar')
@@ -998,16 +1006,22 @@ const marta = (await correo23('crear', { correo: 'marta@correo.prueba', clave: '
 const pedidoMarta = await api('POST', '/reservas', { bolsaId: deRosa, metodoPago: 'efectivo', nombre: 'Marta' }, { 'x-cliente-id': marta.clienteId })
 espera(pedidoMarta.status === 200 || pedidoMarta.status === 201, 'Marta crea su cuenta con correo y reserva')
 const martaG = await google23('g-marta', 'nav-marta-2')
-espera(martaG.status === 200 && (martaG.cuerpo as Entrada).clienteId === marta.clienteId, 'otro día entra con Google y el mismo correo, ya confirmado: es la misma cuenta')
+const idMarta = (martaG.cuerpo as Entrada).clienteId
+espera(martaG.status === 200 && idMarta !== marta.clienteId, 'otro día entra con Google y el mismo correo, ya confirmado: es la misma cuenta, con un número nuevo')
+const martaAntes = { 'x-cliente-id': marta.clienteId }
 espera(
-  ((await api('GET', '/reservas', undefined, { 'x-cliente-id': marta.clienteId })).cuerpo as { id: string }[]).some((r) => r.id === (pedidoMarta.cuerpo as { id: string }).id),
+  ((await api('GET', '/reservas', undefined, martaAntes)).cuerpo as unknown[]).length === 0 && !((await api('GET', '/usuario', undefined, martaAntes)).cuerpo as { conCuenta: boolean }).conCuenta,
+  'el celular que la había creado sin confirmar el correo queda afuera',
+)
+espera(
+  ((await api('GET', '/reservas', undefined, { 'x-cliente-id': idMarta })).cuerpo as { id: string }[]).some((r) => r.id === (pedidoMarta.cuerpo as { id: string }).id),
   'y ve el pedido que hizo con su correo',
 )
 espera((await correo23('entrar', { correo: 'marta@correo.prueba', clave: 'guayaba2026' }, 'nav-marta-3')).status === 409, 'la contraseña, puesta sin confirmar el correo, deja de valer: ahora entra con Google')
 const buscaMarta = await buscar23('marta@correo.prueba')
 espera(!buscaMarta.existe && buscaMarta.entraCon === 'google', 'al escribir su correo, la app le dice que entra con Google')
 espera((await correo23('crear', { correo: 'marta@correo.prueba', clave: 'otra-clave-1', nombre: 'Marta' }, 'nav-marta-3')).status === 409, 'y no deja crear otra cuenta con ese correo')
-espera(((await google23('g-marta', 'nav-marta-4')).cuerpo as Entrada).clienteId === marta.clienteId, 'volver a entrar con Google sigue siendo la misma cuenta')
+espera(((await google23('g-marta', 'nav-marta-4')).cuerpo as Entrada).clienteId === idMarta, 'volver a entrar con Google sigue siendo la misma cuenta')
 const pepa = (await correo23('crear', { correo: 'pepa@correo.prueba', clave: 'carambola26', nombre: 'Pepa' }, 'nav-pepa-1')).cuerpo as Abierta
 espera(((await google23('g-pepa', 'nav-pepa-2')).cuerpo as Entrada).clienteId !== pepa.clienteId, 'si Google no confirmó el correo, no se une a nada')
 espera((await correo23('entrar', { correo: 'pepa@correo.prueba', clave: 'carambola26' }, 'nav-pepa-3')).status === 200, 'y la contraseña de esa cuenta sigue valiendo')
@@ -1021,10 +1035,10 @@ delete process.env.GOOGLE_CLIENT_ID
 
 console.log('24. reservar tiene tope por conexión')
 const estados24: number[] = []
-for (let i = 0; i < 21; i++) {
+for (let i = 0; i < 201; i++) {
   estados24.push((await api('POST', '/reservas', { bolsaId: 'no-existe', metodoPago: 'efectivo', nombre: 'Bot' }, { 'x-cliente-id': `nav-bot-${i}-xx`, 'x-real-ip': '10.0.0.24' })).status)
 }
-espera(estados24.slice(0, 20).every((s) => s === 404) && estados24[20] === 429, 'desde una misma conexión, la reserva 21 en 15 minutos se frena, aunque cambie de navegador')
+espera(estados24.slice(0, 200).every((s) => s === 404) && estados24[200] === 429, 'desde una misma conexión entran 200 reservas cada 15 minutos (una red de celulares la comparte mucha gente), y ahí se frena')
 espera(
   (await api('POST', '/reservas', { bolsaId: 'no-existe', metodoPago: 'efectivo', nombre: 'Otra' }, { 'x-cliente-id': 'nav-otra-red-1', 'x-real-ip': '10.0.0.25' })).status === 404,
   'otra conexión sigue pudiendo',
@@ -1129,10 +1143,10 @@ espera((await suscribir(delVecino, 'pedidos', comprador)).status === 204 && buzo
 {
   const desde = (i: number, ip: string) => suscribir(celular(`relleno-${i}`), 'pedidos', { 'x-cliente-id': `relleno-25-${i}`, 'x-real-ip': ip })
   const estados: number[] = []
-  for (let i = 0; i < 21; i++) estados.push((await desde(i, '10.0.0.125')).status)
+  for (let i = 0; i < 201; i++) estados.push((await desde(i, '10.0.0.125')).status)
   const repetido = []
   for (let i = 0; i < 25; i++) repetido.push((await suscribir(delVecino, 'pedidos', { ...comprador, 'x-real-ip': '10.0.0.126' })).status)
-  espera(estados.slice(0, 20).every((s) => s === 204) && estados[20] === 429 && repetido.every((s) => s === 204),
+  espera(estados.slice(0, 200).every((s) => s === 204) && estados[200] === 429 && repetido.every((s) => s === 204),
     'celulares nuevos desde una conexión tienen tope; volver a mandar el mismo al abrir la app, no')
 }
 const buzonAntes = buzon.length
@@ -1231,8 +1245,8 @@ espera((await correo26('nueva', { token: token26, clave: 'corta' }, 'nav-olga-2'
 espera((await correo26('nueva', { token: 'inventado-inventado-inventado-inventado', clave: 'membrillo27' }, 'nav-olga-2')).status === 410, 'un enlace inventado no sirve')
 const nueva26 = await correo26('nueva', { token: token26, clave: 'membrillo27' }, 'nav-olga-2')
 espera(
-  nueva26.status === 200 && (nueva26.cuerpo as Abierta).clienteId === olga.clienteId && (nueva26.cuerpo as Abierta).correo === 'olga@correo.prueba',
-  'con el enlace pone la nueva y queda adentro de su cuenta',
+  nueva26.status === 200 && (nueva26.cuerpo as Abierta).clienteId !== olga.clienteId && (nueva26.cuerpo as Abierta).correo === 'olga@correo.prueba',
+  'con el enlace pone la nueva y queda adentro de su cuenta; los demás celulares quedan afuera',
 )
 espera((await correo26('nueva', { token: token26, clave: 'otraclave28' }, 'nav-olga-3')).status === 410, 'el enlace sirve una sola vez')
 espera((await correo26('entrar', { correo: 'olga@correo.prueba', clave: 'tamarindo26' }, 'nav-olga-3')).status === 401, 'la vieja ya no sirve')
@@ -1311,7 +1325,8 @@ const { q: consulta } = await import('./db.js')
   espera((await correo('olvido', { correo: 'Rita@correo.prueba' }, 'nav-rita-2')).status === 204 && cartas.length === 3, 'quien solo entró con Google también puede pedir el enlace')
   const token = /nueva-clave#([\w-]+)/.exec(cartas.at(-1)?.html ?? '')?.[1] ?? ''
   const nueva = await correo('nueva', { token, clave: 'maracuya26' }, 'nav-rita-2')
-  espera(nueva.status === 200 && (nueva.cuerpo as Datos).clienteId === rita.clienteId, 'con él pone su contraseña y queda en su misma cuenta')
+  const ritaDespues = (nueva.cuerpo as Datos).clienteId
+  espera(nueva.status === 200 && ritaDespues !== rita.clienteId && (await google('g-rita', 'nav-rita-9')).clienteId === ritaDespues, 'con él pone su contraseña y queda en su misma cuenta: la de Google también')
   espera((await correo('entrar', { correo: 'rita@correo.prueba', clave: 'maracuya26' }, 'nav-rita-3')).status === 200, 'y entra con ella')
 
   // Un correo con contraseña creado por otro no se puede pisar desde una cuenta de Google.
@@ -1330,8 +1345,8 @@ const { q: consulta } = await import('./db.js')
   espera(vacio?.nombre === '' && vacio.apellido === '' && vacio.nacimiento === '', 'y se van también su apellido y su fecha de nacimiento')
 
   const previas = cartas.length
-  for (let i = 0; i < 6; i++) await api('POST', '/correo/crear', { correo: `masivo${i}@correo.prueba`, clave: 'guapuru2026', nombre: 'Bot' }, { 'x-cliente-id': `nav-masivo-${i}`, 'x-real-ip': '10.0.0.127' })
-  espera(cartas.length - previas === 5 && Boolean(await unaFila('SELECT 1 AS x FROM cuentas WHERE sub = $1', ['masivo5@correo.prueba'])), 'desde una misma conexión salen como mucho 5 bienvenidas cada 15 minutos; la cuenta igual se crea')
+  for (let i = 0; i < 41; i++) await api('POST', '/correo/crear', { correo: `masivo${i}@correo.prueba`, clave: 'guapuru2026', nombre: 'Bot' }, { 'x-cliente-id': `nav-masivo-${i}`, 'x-real-ip': '10.0.0.127' })
+  espera(cartas.length - previas === 40 && Boolean(await unaFila('SELECT 1 AS x FROM cuentas WHERE sub = $1', ['masivo40@correo.prueba'])), 'desde una misma conexión salen como mucho 40 bienvenidas cada 15 minutos; la cuenta igual se crea')
   globalThis.fetch = antes
   delete process.env.GOOGLE_CLIENT_ID
   delete process.env.RESEND_API_KEY
@@ -1478,7 +1493,7 @@ espera(inventado29.status === 404 && inventado29.error?.code === -32601 && (awai
 
 type Herr = { name: string; inputSchema: unknown; annotations: { readOnlyHint: boolean; destructiveHint: boolean }; usar?: unknown }
 const lista29 = (await mcp('tools/list')).result?.tools as Herr[]
-espera(lista29.length === 6 && lista29.every((h) => h.annotations.readOnlyHint && !h.annotations.destructiveHint && Boolean(h.inputSchema)), 'seis consultas, todas de solo lectura')
+espera(lista29.length === 7 && lista29.every((h) => h.annotations.readOnlyHint && !h.annotations.destructiveHint && Boolean(h.inputSchema)), 'siete consultas, todas de solo lectura')
 
 const usar29 = async (name: string, args: Record<string, unknown> = {}) => {
   const r = (await mcp('tools/call', { name, arguments: args })).result as { content: { text: string }[]; isError: boolean }
@@ -1552,6 +1567,139 @@ const codigos29 = ((await api('GET', '/admin/caseras', undefined, admin)).cuerpo
 // Con o sin el 591 adelante. El 591 suelto no cuenta: puede ser parte de un código de pedido, como 2591.
 espera(!/(?<!\d)(?:591[\s-]?)?[67]\d{7}(?!\d)/.test(todo29), 'nunca sale un celular')
 espera(codigos29.length > 9 && codigos29.every((c) => !todo29.includes(c)) && !todo29.includes('@') && !todo29.includes(conexion29.clave), 'ni un código de negocio, ni un correo, ni la clave')
+
+console.log('30. con mucha gente y mala señal')
+{
+  irA('12:00', 24)
+  const fonda = (await crear({ nombre: 'Fonda Treinta', telefono: '76500030' })).cuerpo as Casera
+  const suToken = { 'x-vendedor-token': ((await entra(fonda.codigo, '10.0.0.30')).cuerpo as { token: string }).token }
+  const celNegocio = celular('negocio-30')
+  await suscribir(celNegocio, 'negocio', suToken)
+  const quien = (n: string) => ({ 'x-cliente-id': `vecino-30-${n}`, 'x-real-ip': '10.0.0.30' })
+  type Hecha = { id: string; total: number; cobro?: Cobro }
+  const hacer = async (n: string, bolsaId: string, extra: Record<string, unknown> = {}) => {
+    const r = await api('POST', '/reservas', { bolsaId, metodoPago: 'efectivo', nombre: `Vecino ${n}`, telefono: '70030030', ...extra }, quien(n))
+    return { status: r.status, cuerpo: r.cuerpo as Hecha, error: (r.cuerpo as { error?: string }).error ?? '' }
+  }
+
+  // Lo mismo dos veces
+  const claveSopa = 'publicacion-treinta-0001'
+  const sopa = await publicar('12:00-15:00', { titulo: 'Sopa 30', clave: claveSopa }, suToken)
+  const sopaOtraVez = await publicar('12:00-15:00', { titulo: 'Sopa 30', clave: claveSopa }, suToken)
+  espera(Boolean(sopa.id) && sopa.id === sopaOtraVez.id, 'si se corta la señal al publicar y toca de nuevo, no se publica dos veces')
+  const clave = 'pedido-treinta-000001'
+  const uno30 = await hacer('a', sopa.id, { clave })
+  const dos30 = await hacer('a', sopa.id, { clave })
+  espera(uno30.status === 201 && dos30.status === 200 && uno30.cuerpo.id === dos30.cuerpo.id && (await quedan(sopa.id)) === 9, 'si se perdió la respuesta y toca de nuevo, es el mismo pedido y se aparta una vez')
+  const juntos = await Promise.all([1, 2, 3].map(() => hacer('b', sopa.id, { clave })))
+  espera(new Set(juntos.map((x) => x.cuerpo.id)).size === 1 && juntos[0].cuerpo.id !== uno30.cuerpo.id && (await quedan(sopa.id)) === 8, 'tres veces a la vez, también; y la clave de otro vecino no se mezcla')
+  espera((await hacer('b', sopa.id, { clave: 'pedido-treinta-000002' })).cuerpo.id !== juntos[0].cuerpo.id && (await quedan(sopa.id)) === 7, 'si de verdad quiere otro, se hace otro')
+
+  // El precio que vio
+  const caro = await hacer('c', sopa.id, { total: 13 })
+  espera(caro.status === 409 && caro.error === 'El precio cambió: ahora es Bs 14' && (await quedan(sopa.id)) === 7, 'si el precio cambió mientras miraba, se le dice y no se reserva')
+  espera((await hacer('c', sopa.id, { total: 28, cantidad: 2 })).cuerpo.total === 28, 'si es el que vio, sí')
+
+  // El QR adelantado
+  const preparar = async (n: string, cantidad = 1, bolsaId = sopa.id) => ((await api('POST', '/qr/preparar', { bolsaId, cantidad }, quien(n))).cuerpo as { listo: boolean }).listo
+  const antesDePreparar = enviados.length
+  espera((await preparar('d')) && (await preparar('d')) && enviados.length === antesDePreparar + 1, 'mientras mira su reserva se pide el QR al banco, una sola vez')
+  espera((await quedan(sopa.id)) === 5, 'eso no aparta comida')
+  const conQr30 = await hacer('d', sopa.id, { metodoPago: 'qr' })
+  espera(conQr30.cuerpo.cobro?.estado === 'pendiente' && Boolean(conQr30.cuerpo.cobro.qr) && enviados.length === antesDePreparar + 1, 'al reservar, el QR ya viene en la respuesta')
+  const cobro30 = await unaFila<{ id: string; monto: number }>('SELECT id, monto FROM cobros WHERE reserva_id = $1', [conQr30.cuerpo.id])
+  const otraVez30 = (await api('POST', `/reservas/${conQr30.cuerpo.id}/cobro`, undefined, quien('d'))).cuerpo as Cobro
+  espera(Boolean(otraVez30.qr) && enviados.length === antesDePreparar + 1 && cobro30?.monto === 14, 'pedirlo de nuevo devuelve el mismo, por el monto de su pedido')
+  remotos.get(cobro30!.id)!.status = 'completed'
+  await avisar(cobro30!.id)
+  espera(((await api('GET', `/reservas/${conQr30.cuerpo.id}`, undefined, quien('d'))).cuerpo as { estadoPago: string }).estadoPago === 'pagado', 'al pagarlo, el pedido queda pagado')
+  espera(ultimo(celNegocio)?.titulo.startsWith('Pedido nuevo') === true, 'y al negocio le suena')
+  await preparar('e', 2)
+  const distinto = await hacer('e', sopa.id, { metodoPago: 'qr', cantidad: 1 })
+  espera(!distinto.cuerpo.cobro, 'un QR preparado por otro monto no se usa')
+  const ajeno30 = await hacer('f', sopa.id, { metodoPago: 'qr', cantidad: 2 })
+  espera(!ajeno30.cuerpo.cobro, 'ni el de otro vecino')
+  const comprobante30 = (id: string, n: string) => api('POST', `/reservas/${id}/comprobante`, { imagen: `data:image/jpeg;base64,${relleno}` }, quien(n))
+  await api('POST', `/reservas/${distinto.cuerpo.id}/cobro`, undefined, quien('e'))
+  espera((await comprobante30(distinto.cuerpo.id, 'e')).status === 409, 'con su QR creado no hace falta captura: confirma el banco')
+
+  // El límite de PagosYa
+  pasan(120)
+  process.env.PAGOSYA_POR_MINUTO = '10'
+  await publicar('12:00-15:00', { titulo: 'Relleno 30', cantidad: 50, clave: 'publicacion-treinta-0002' }, suToken)
+  const grande = ((await api('GET', '/publicaciones', undefined, suToken)).cuerpo as { id: string; titulo: string }[]).find((x) => x.titulo === 'Relleno 30')!.id
+  const adelantados: boolean[] = []
+  for (const n of ['g1', 'g2', 'g3', 'g4', 'g5']) adelantados.push(await preparar(n, 1, grande))
+  espera(adelantados.join() === 'true,true,true,false,false', 'adelantar QR usa como mucho un tercio de lo que PagosYa acepta por minuto')
+  const alertas = () => avisos.filter((x) => x.includes('Muchos QR a la vez')).length
+  const estados30: number[] = []
+  for (const n of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8']) {
+    const r = await hacer(n, grande, { metodoPago: 'qr' })
+    estados30.push((await api('POST', `/reservas/${r.cuerpo.id}/cobro`, undefined, quien(n))).status)
+  }
+  espera(estados30.join() === '201,201,201,201,201,201,503,503' && alertas() === 1, 'crear el QR de un pedido tiene lugar guardado; al llegar al tope se avisa al equipo una vez')
+  pasan(61)
+  espera((await api('POST', `/reservas/${(await hacer('h9', grande, { metodoPago: 'qr' })).cuerpo.id}/cobro`, undefined, quien('h9'))).status === 201, 'al minuto siguiente vuelve a andar')
+  process.env.PAGOSYA_POR_MINUTO = '100000'
+
+  // Reportar
+  await api('PATCH', `/vendedor/pedidos/${conQr30.cuerpo.id}/entregar`, undefined, suToken)
+  await api('POST', `/reservas/${conQr30.cuerpo.id}/calificar`, { estrellas: 1, comentario: 'Una grosería' }, quien('d'))
+  type Op = { id: string; autor: string; estrellas: number; comentario: string }
+  const ops = async () => (await api('GET', `/vendedores/${fonda.id}/opiniones`)).cuerpo as Op[]
+  const [op] = await ops()
+  espera(op.comentario === 'Una grosería' && /^[\w-]{12}$/.test(op.autor) && !JSON.stringify(op).includes('vecino-30'), 'cada opinión se puede reportar, sin decir de quién es')
+  const reportar30 = (tipo: string, id: string) => api('POST', '/reportar', { tipo, id }, quien('z'))
+  espera((await reportar30('opinion', op.id)).status === 204 && avisos.at(-1)!.includes('Una grosería') && botones.at(-1) === `ocultar_${op.id},callar_${op.id}`, 'el reporte llega al equipo con los botones para sacarla')
+  await tocar(`callar_${op.id}`, '999')
+  await tocar(`callar_${op.id}`, '1', 'otro-secreto')
+  espera((await ops())[0].comentario === 'Una grosería', 'esos botones solo valen en el chat del equipo')
+  await tocar(`callar_${op.id}`)
+  espera((await ops())[0].comentario === '' && (await ops())[0].estrellas === 1, 'el equipo la oculta: queda la estrella, sin el texto')
+  await api('POST', `/reservas/${conQr30.cuerpo.id}/calificar`, { estrellas: 2, comentario: 'Otra vez' }, quien('d'))
+  espera((await ops())[0].comentario === '', 'y esa persona ya no puede escribir')
+  espera((await reportar30('producto', sopa.id)).status === 204 && botones.at(-1) === `quitar_${sopa.id}` && (await reportar30('negocio', fonda.id)).status === 204 && (await reportar30('nada', 'x')).status === 404, 'también se reporta un producto o un negocio')
+  await tocar(`quitar_${sopa.id}`)
+  espera(!(await enLista(sopa.id)), 'y el equipo saca el producto de la venta desde Telegram')
+
+  // La revisión sola
+  const vigilar30 = async () => (await api('GET', '/vigilar')).cuerpo as { ok: boolean; problemas: number }
+  const cel30 = celular('vecino-30-c')
+  await suscribir(cel30, 'pedidos', quien('c'))
+  irA('14:30', 24)
+  // Las devoluciones que dejaron las pruebas de antes llevan días sin hacerse: eso sí lo avisaría.
+  espera((await vigilar30()).problemas === 1 && avisos.some((x) => x.includes('Falta devolver Bs')), 'una devolución de más de un día sin hacer se le recuerda al equipo')
+  await consulta('UPDATE devoluciones SET devuelta_en = 1 WHERE devuelta_en IS NULL')
+  const sano = await vigilar30()
+  espera(sano.ok && sano.problemas === 0, 'después de todo lo de arriba, la revisión no encuentra nada raro')
+  espera(ultimo(cel30)?.titulo === 'Recoge hasta las 15:00', 'a quien no fue le recuerda que se termina la hora')
+  pasan(301)
+  await vigilar30()
+  espera(recibidos(cel30).length === 1, 'una sola vez')
+  irA('15:10', 24)
+  await vigilar30()
+  espera(ultimo(celNegocio)?.titulo === '¿Vinieron por sus pedidos?', 'y al terminar, al negocio le recuerda marcar los de efectivo')
+  await consulta(`UPDATE reservas SET estado_pago = 'pendiente', liquidacion_id = NULL WHERE id = $1`, [conQr30.cuerpo.id])
+  await consulta('UPDATE cobros SET creado_en = 0 WHERE reserva_id = $1', [conQr30.cuerpo.id])
+  pasan(301)
+  const malo = await vigilar30()
+  pasan(301)
+  await vigilar30()
+  espera(malo.problemas === 1 && avisos.filter((x) => x.includes('pago que entró y no quedó')).length === 1, 'si un pago no quedara anotado en su pedido, avisa una vez')
+  await consulta(`UPDATE reservas SET estado_pago = 'pagado' WHERE id = $1`, [conQr30.cuerpo.id])
+  espera((await api('POST', '/fallas', { pantalla: '/reserva/r123abc', detalle: 'x is not a function' }, quien('z'))).status === 204, 'un error de la app en un celular llega al servidor')
+  pasan(301)
+  await vigilar30()
+  espera(Boolean(avisos.at(-1)?.includes('Error en app /reserva/…')) && !avisos.at(-1)!.includes('r123abc'), 'y de ahí al equipo, sin decir de quién era el pedido')
+  espera((await usar29('ver_salud')).texto.includes('x is not a function'), 'también se le puede preguntar a Claude')
+
+  // Fuera de hora
+  const tarde30 = await api('PATCH', `/reservas/${uno30.cuerpo.id}/efectivo`, undefined, quien('a'))
+  espera(tarde30.status === 409 && error(tarde30).includes('ya terminó'), 'terminado el recojo ya no se cambia la forma de pago')
+  const pagada30 = await unaFila<{ id: string; cliente_id: string }>(`SELECT id, cliente_id FROM reservas WHERE vendedor_id = $1 AND estado = 'activa' LIMIT 1`, [fonda.id])
+  await consulta(`UPDATE reservas SET estado_pago = 'pagado', metodo_pago = 'qr' WHERE id = $1`, [pagada30!.id])
+  espera((await api('POST', `/reservas/${pagada30!.id}/calificar`, { estrellas: 5, comentario: 'Rico' }, { 'x-cliente-id': pagada30!.cliente_id })).status === 200, 'si pagó, fue y el negocio se olvidó de marcarlo, igual puede calificar')
+}
 
 globalThis.fetch = fetchSinBuzon
 

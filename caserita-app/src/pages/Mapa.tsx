@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Clock, MapPin } from 'lucide-react'
 import type { BolsaConVendedor } from '../types'
 import { REFRESCO_MS, useSondeo, useStore } from '../store'
@@ -10,9 +10,12 @@ import { useAhora } from '../lib/useAhora'
 import { useEsEscritorio } from '../lib/useMedia'
 import { useTitulo } from '../lib/useTitulo'
 import Foto from '../components/Foto'
-import MapaReal from '../components/MapaReal'
 import SinBolsas from '../components/SinBolsas'
 import { Descuento, Enlace, PrecioAntes, Skeleton } from '../components/ui'
+
+/** El motor del mapa pesa: llega aparte, y mientras tanto ya se ven las tarjetas. */
+const MapaReal = lazy(() => import('../components/MapaReal'))
+const Papel = <div className="size-full bg-[#FBF5EA]" />
 
 /** Lo que mide la fila de tarjetas del teléfono, con su margen: el mapa acomoda sus pines por encima. */
 const ALTO_TARJETAS = 148
@@ -164,7 +167,9 @@ export default function Mapa() {
           </div>
         </div>
         <div className="relative min-w-0 flex-1">
-          <MapaReal bolsas={bolsas} negocioId={negocioId} onNegocio={alTocarPin} className="size-full" />
+          <Suspense fallback={Papel}>
+            <MapaReal bolsas={bolsas} negocioId={negocioId} onNegocio={alTocarPin} className="size-full" />
+          </Suspense>
         </div>
       </div>
     )
@@ -173,7 +178,9 @@ export default function Mapa() {
   return (
     <div className="alto-pantalla relative overflow-hidden">
       <h1 className="sr-only">Mapa</h1>
-      <MapaReal bolsas={bolsas} negocioId={negocioId} onNegocio={alTocarPin} className="size-full" abajo={ALTO_TARJETAS} />
+      <Suspense fallback={Papel}>
+        <MapaReal bolsas={bolsas} negocioId={negocioId} onNegocio={alTocarPin} className="size-full" abajo={ALTO_TARJETAS} />
+      </Suspense>
       <div className="pointer-events-none absolute inset-x-0 top-3 z-[600] flex justify-center px-4 [&>*]:pointer-events-auto">{pildora}</div>
 
       <div

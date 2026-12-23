@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import type { Fila } from './db.js'
 import { BOLSAS, recojoDeMuestra, VENDEDORES } from '../src/data/seed.js'
 
@@ -10,7 +10,23 @@ type Consulta = (sql: string, params?: unknown[]) => Promise<Fila[]>
  */
 export const codigoNuevo = () => String(randomInt(100_000_000)).padStart(8, '0')
 
+/**
+ * Deja la base lista. En cada arranque del servidor se pregunta una sola cosa: si estos mismos pasos ya
+ * se hicieron. Repetirlos traba las tablas un momento, y con mucha gente eso hace esperar a todos.
+ */
 export async function prepararEsquema(run: Consulta): Promise<void> {
+  const version = createHash('sha256').update(String(pasos)).digest('hex').slice(0, 16)
+  const hecha = await run(`SELECT version FROM esquema WHERE version = $1`, [version]).catch(() => [])
+  if (hecha.length === 0) {
+    await pasos(run)
+    await run(`CREATE TABLE IF NOT EXISTS esquema (version TEXT PRIMARY KEY, hecho_en BIGINT NOT NULL)`)
+    await run(`INSERT INTO esquema (version, hecho_en) VALUES ($1, $2) ON CONFLICT (version) DO NOTHING`, [version, Date.now()])
+  }
+  // Las caseras y la comida de muestra son para desarrollar: en la base real solo entran las de verdad.
+  if (!process.env.DATABASE_URL) await sembrar(run)
+}
+
+async function pasos(run: Consulta): Promise<void> {
   await run(`
     CREATE TABLE IF NOT EXISTS vendedores (
       id           TEXT PRIMARY KEY,
@@ -110,6 +126,21 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
     )`)
   await run(`CREATE INDEX IF NOT EXISTS idx_cobros_reserva ON cobros(reserva_id)`)
   await run(`CREATE INDEX IF NOT EXISTS idx_cobros_checkout ON cobros(checkout_id)`)
+  // Un solo cobro por intento, sin importar de dónde salió su QR.
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_cobros_intento ON cobros(reserva_id, intento)`)
+  // QR pedidos al banco mientras el vecino mira «Tu reserva», para que al reservar ya esté hecho.
+  // Nadie los ve hasta que pasan a ser el cobro de un pedido; los que no se usan vencen solos.
+  await run(`
+    CREATE TABLE IF NOT EXISTS qr_listos (
+      id          TEXT PRIMARY KEY,
+      cliente_id  TEXT NOT NULL,
+      monto       INTEGER NOT NULL,
+      checkout_id TEXT,
+      qr          TEXT,
+      vence_en    BIGINT,
+      creado_en   BIGINT NOT NULL
+    )`)
+  await run(`CREATE INDEX IF NOT EXISTS idx_qr_listos_cliente ON qr_listos(cliente_id)`)
   await run(`CREATE INDEX IF NOT EXISTS idx_reservas_cliente ON reservas(cliente_id)`)
   await run(`CREATE INDEX IF NOT EXISTS idx_reservas_vendedor ON reservas(vendedor_id)`)
   await run(`CREATE INDEX IF NOT EXISTS idx_bolsas_vendedor ON bolsas(vendedor_id)`)
@@ -191,14 +222,31 @@ export async function prepararEsquema(run: Consulta): Promise<void> {
   await run(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cliente_dijo TEXT`)
   await run(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS sin_marcar BOOLEAN NOT NULL DEFAULT FALSE`)
   await run(`CREATE INDEX IF NOT EXISTS idx_avisos_vendedor ON avisos(vendedor_id)`)
+  await run(`CREATE INDEX IF NOT EXISTS idx_reservas_bolsa ON reservas(bolsa_id)`)
+  // Lo que se revisa en cada visita son los pedidos abiertos: con este índice no recorre los de siempre.
+  await run(`CREATE INDEX IF NOT EXISTS idx_reservas_activas ON reservas(actualizada_en) WHERE estado = 'activa'`)
+  await run(`CREATE INDEX IF NOT EXISTS idx_calificaciones_vendedor ON calificaciones(vendedor_id)`)
+  // Un número que inventa la app para cada pedido o publicación. Si se corta la señal y la persona
+  // vuelve a tocar el botón, llega el mismo y no se crea dos veces.
+  await run(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS clave TEXT`)
+  await run(`ALTER TABLE bolsas ADD COLUMN IF NOT EXISTS clave TEXT`)
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_reservas_clave ON reservas(cliente_id, clave) WHERE clave IS NOT NULL`)
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_bolsas_clave ON bolsas(vendedor_id, clave) WHERE clave IS NOT NULL`)
+  // Opiniones que el equipo ocultó, y personas que ya no pueden escribir (sus estrellas siguen contando).
+  await run(`ALTER TABLE calificaciones ADD COLUMN IF NOT EXISTS oculta BOOLEAN NOT NULL DEFAULT FALSE`)
+  await run(`ALTER TABLE clientes ADD COLUMN IF NOT EXISTS callado BOOLEAN NOT NULL DEFAULT FALSE`)
+  // Cuándo se le recordó que pase a recoger. Una sola vez por pedido.
+  await run(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS recordado_en BIGINT`)
+  // Cuentas que se borran solas: cuánto se le pidió a PagosYa en este minuto, si ya se mandó una alerta.
+  await run(`CREATE TABLE IF NOT EXISTS cupos (clave TEXT PRIMARY KEY, n INTEGER NOT NULL, hasta BIGINT NOT NULL)`)
+  // Errores de los últimos días, del servidor y de la app en los celulares, para enterarse antes que nadie reclame.
+  await run(`CREATE TABLE IF NOT EXISTS fallas (creada_en BIGINT NOT NULL, donde TEXT NOT NULL, detalle TEXT NOT NULL, avisada BOOLEAN NOT NULL DEFAULT FALSE)`)
 
   // Los de 4 números estuvieron a la vista en el repositorio, y los de 6 se pueden adivinar probando
   // desde muchas conexiones: todos pasan a 8 (cien millones de combinaciones).
   for (const v of await run(`SELECT id FROM vendedores WHERE length(pin) <> 8`)) {
     await run('UPDATE vendedores SET pin = $1 WHERE id = $2', [codigoNuevo(), v.id])
   }
-  // Las caseras y la comida de muestra son para desarrollar: en la base real solo entran las de verdad.
-  if (!process.env.DATABASE_URL) await sembrar(run)
 }
 
 /** Carga el catálogo de muestra solo si la base está vacía. */

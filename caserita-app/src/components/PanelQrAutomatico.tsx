@@ -29,12 +29,14 @@ export default function PanelQrAutomatico({
   onEfectivo: () => void
 }) {
   const { refrescar, mostrarToast } = useStore()
-  const [cobro, setCobro] = useState<Cobro | null>(null)
+  // Si el QR ya vino con la reserva, se ve desde el primer instante.
+  const [listoYa] = useState(() => api.cobroListo(reserva.id))
+  const [cobro, setCobro] = useState<Cobro | null>(listoYa)
   const [creando, setCreando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ahora, setAhora] = useState(() => Date.now())
   // Hasta cuándo sirve el QR, con el reloj de este celular: el del servidor puede no coincidir.
-  const [limite, setLimite] = useState(0)
+  const [limite, setLimite] = useState(() => Date.now() + (listoYa?.segundos ?? 0) * 1000)
   const pidiendo = useRef(false)
 
   const recibir = useCallback(
@@ -67,8 +69,8 @@ export default function PanelQrAutomatico({
   }, [reserva.id, recibir, refrescar])
 
   useEffect(() => {
-    crear()
-  }, [crear])
+    if (!listoYa) crear()
+  }, [listoYa, crear])
 
   useEffect(() => {
     const t = window.setInterval(() => setAhora(Date.now()), 1000)

@@ -95,10 +95,30 @@ export interface DatosReserva {
   cantidad: number
 }
 
-export const crearReserva = async (bolsaId: string, metodoPago: MetodoPago, datos: DatosReserva) =>
-  local
-    ? (await local).crearReserva(bolsaId, metodoPago, datos)
-    : pedir<ReservaConBolsa>('/reservas', json('POST', { bolsaId, metodoPago, ...datos }))
+export const crearReserva = async (bolsaId: string, metodoPago: MetodoPago, datos: DatosReserva): Promise<ReservaConBolsa> => {
+  if (local) return (await local).crearReserva(bolsaId, metodoPago, datos)
+  const { cobro, ...reserva } = await pedir<ReservaConBolsa & { cobro?: Cobro }>('/reservas', json('POST', { bolsaId, metodoPago, ...datos }))
+  if (cobro?.qr) cobros.set(reserva.id, { cobro, en: Date.now() })
+  return reserva
+}
+
+/** El QR que ya vino con la reserva: la pantalla de pago lo muestra en el acto, sin volver a pedirlo. */
+const cobros = new Map<string, { cobro: Cobro; en: number }>()
+
+export function cobroListo(id: string): Cobro | null {
+  const g = cobros.get(id)
+  const segundos = g ? (g.cobro.segundos ?? 0) - Math.round((Date.now() - g.en) / 1000) : 0
+  return g && segundos > 0 ? { ...g.cobro, segundos } : null
+}
+
+/** El adelanto en camino. Si reserva antes de que termine, se lo espera: es más rápido que empezar otro. */
+let preparando: Promise<unknown> = Promise.resolve()
+
+/** Le pide el QR al banco mientras la persona mira «Tu reserva». Si falla no pasa nada: se crea al reservar. */
+export function prepararQr(bolsaId: string, cantidad: number): void {
+  if (local) return
+  preparando = pedir('/qr/preparar', json('POST', { bolsaId, cantidad })).catch(() => undefined)
+}
 
 /** Manda la captura del pago (data URL JPEG) para que la verifiquemos en Telegram. */
 export const subirComprobante = async (id: string, imagen: string) =>
@@ -171,12 +191,12 @@ export const responderRecogio = async (id: string, si: boolean) =>
 
 /** Crea el QR de este pedido, o devuelve el que sigue vigente. */
 export const crearCobro = async (id: string) =>
-  local ? (await local).crearCobro(id) : pedir<Cobro>(`/reservas/${id}/cobro`, json('POST'))
+  local ? (await local).crearCobro(id) : preparando.then(() => pedir<Cobro>(`/reservas/${id}/cobro`, json('POST')))
 
 export const getCobro = async (id: string) => (local ? (await local).getCobro(id) : pedir<Cobro>(`/reservas/${id}/cobro`))
 
 export const pagarAlRecoger = async (id: string) =>
-  local ? (await local).pagarAlRecoger(id) : pedir<ReservaConBolsa>(`/reservas/${id}/efectivo`, json('PATCH'))
+  local ? (await local).pagarAlRecoger(id) : (cobros.delete(id), pedir<ReservaConBolsa>(`/reservas/${id}/efectivo`, json('PATCH')))
 
 export const cancelarReservaApi = async (id: string) =>
   local ? (await local).cancelarReservaApi(id) : pedir<void>(`/reservas/${id}`, json('DELETE'))

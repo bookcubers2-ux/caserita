@@ -284,37 +284,32 @@ html[data-nav='ninguno']::view-transition-new(*) {
 
 /* -------------------------------------------------------------------- mapa */
 
-/* Pines del mapa real: el HTML del divIcon se posiciona solo. */
-.caserita-pin {
-  background: transparent;
-  border: 0;
-}
-
-/* Base minimalista, como el mapa de las apps de delivery, pero en crema para
-   que mientras cargan los tiles no aparezca un gris frío sobre el papel. */
-.leaflet-container {
+/* Mapa: la letra de la app, y los créditos por encima de las tarjetas del teléfono. */
+.mapa-caserita {
   font-family: inherit;
-  background: #ece5d8;
-  cursor: grab;
 }
-.leaflet-container:active,
-.leaflet-dragging .leaflet-container {
-  cursor: grabbing;
+.mapa-caserita .maplibregl-ctrl-bottom-right {
+  right: auto;
+  left: 0;
+  bottom: var(--tapa, 0px);
 }
-/* Los pines no deben robar el cursor de arrastre del mapa. */
-.leaflet-marker-icon.caserita-pin {
-  cursor: pointer;
-}
-
-.leaflet-control-attribution {
+.mapa-caserita .maplibregl-ctrl-attrib {
   font-size: 10px;
-  background: rgb(255 255 255 / 0.75);
+  border-radius: 999px;
 }
-.leaflet-control-attribution a {
-  color: #0e5a2b;
+.pin-mapa {
+  transform-origin: bottom center;
+  transition:
+    transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1.2),
+    background-color 0.15s;
+  animation: pin-llega 0.22s ease-out backwards;
 }
-
-/* Tiles de OSM: menos color para que los pines verdes manden. */
-.tiles-suaves {
-  filter: saturate(0.45) brightness(1.04) contrast(0.92);
+.pin-mapa:active {
+  filter: brightness(0.95);
+}
+@keyframes pin-llega {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.8);
+  }
 }

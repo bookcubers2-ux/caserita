@@ -23,7 +23,7 @@ export interface Aviso {
 const b64u = (b: Uint8Array) => Buffer.from(b).toString('base64url')
 
 /** Solo los buzones de verdad: así nadie usa a Caserita para mandar pedidos a otras direcciones. */
-const BUZONES = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^web\.push\.apple\.com$/, /\.notify\.windows\.com$/]
+const BUZONES = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.push\.apple\.com$/, /\.notify\.windows\.com$/]
 
 export function suscripcionValida(s: Partial<Suscripcion>): s is Suscripcion {
   if (typeof s.endpoint !== 'string' || typeof s.p256dh !== 'string' || typeof s.auth !== 'string') return false
@@ -109,14 +109,14 @@ export function cifrar(mensaje: Buffer, s: Suscripcion, fijo?: { privada: Buffer
  * Deja el aviso en el buzón de ese celular. `vencida` = el celular ya no lo quiere (desinstaló o
  * quitó el permiso): hay que borrar la suscripción. Nunca lanza: un aviso fallido no frena un pedido.
  */
-export async function enviar(s: Suscripcion, aviso: Aviso, secreto: string, quien: string, horasDeVida = 6): Promise<'ok' | 'vencida' | 'fallo'> {
+export async function enviar(s: Suscripcion, aviso: Aviso, secreto: string, quien: string, segundosDeVida = 6 * 3600): Promise<'ok' | 'vencida' | 'fallo'> {
   try {
     const r = await fetch(s.endpoint, {
       method: 'POST',
       headers: {
         'content-encoding': 'aes128gcm',
         'content-type': 'application/octet-stream',
-        ttl: String(horasDeVida * 3600),
+        ttl: String(Math.max(60, Math.round(segundosDeVida))),
         urgency: 'high',
         authorization: firmaVapid(s.endpoint, secreto, quien),
       },
@@ -124,8 +124,10 @@ export async function enviar(s: Suscripcion, aviso: Aviso, secreto: string, quie
       signal: AbortSignal.timeout(5000),
     })
     if (r.status === 404 || r.status === 410) return 'vencida'
+    if (!r.ok) console.error('[avisos] el buzón respondió', r.status, new URL(s.endpoint).hostname)
     return r.ok ? 'ok' : 'fallo'
-  } catch {
+  } catch (e) {
+    console.error('[avisos] no se pudo dejar el aviso', (e as Error).message)
     return 'fallo'
   }
 }

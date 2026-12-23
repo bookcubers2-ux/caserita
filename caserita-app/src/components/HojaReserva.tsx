@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { Banknote, Minus, Phone, Plus, QrCode, UserRound } from 'lucide-react'
@@ -9,7 +9,7 @@ import { datosCliente } from '../lib/cliente'
 import { vibrar } from '../lib/compartir'
 import { alcanzaParaQr } from '../lib/horarios'
 import { cuandoRecoge } from '../lib/producto'
-import { ErrorApi } from '../services/api'
+import { ErrorApi, prepararQr } from '../services/api'
 import type { CuentaAbierta } from '../services/api'
 import { hayQrPara } from '../services/pago'
 import { useStore } from '../store'
@@ -54,6 +54,24 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
   // Sin QR automático ni un QR fijo para este monto solo queda el efectivo.
   const hayQr = alcanza && hayQrPara(total, qrAutomatico)
   const metodo: MetodoPago = hayQr ? elegido : 'efectivo'
+
+  // Mientras mira el pedido, el QR ya se está creando: al tocar «Reservar» aparece al toque.
+  const conQr = qrAutomatico && metodo === 'qr' && !ingresando && !porCompletar && !enviando
+  useEffect(() => {
+    if (!conQr) return
+    void import('../pages/Pago')
+    let vueltas = 0
+    const pedir = () => {
+      if (document.visibilityState === 'visible' && vueltas++ < 3) prepararQr(bolsa.id, cantidad)
+    }
+    // Un respiro, para no pedir uno por cada toque en «+». El QR dura 5 minutos: si se queda mirando, se renueva.
+    const t = window.setTimeout(pedir, cantidad === 1 ? 0 : 500)
+    const otra = window.setInterval(pedir, 115_000)
+    return () => {
+      window.clearTimeout(t)
+      window.clearInterval(otra)
+    }
+  }, [conQr, bolsa.id, cantidad])
 
   const falta = (aviso: string, casillero: string) => {
     flushSync(() => {

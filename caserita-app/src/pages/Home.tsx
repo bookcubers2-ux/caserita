@@ -199,8 +199,9 @@ export default function Home() {
     const cerca = hay.filter(({ km }) => km !== null && km <= CERCA_KM)
     const base = cerca.length >= 3 ? cerca : hay
     return {
+      // Con su ubicación, lo primero que ve es lo que tiene más cerca.
+      cerca: [...cerca].sort(COMPARAR.cerca).slice(0, 8),
       ofertas: base.filter(({ b }) => descuento(b) >= 30).sort((x, y) => COMPARAR.descuento(x, y) || COMPARAR.cerca(x, y)).slice(0, 8),
-      ofertasCerca: base === cerca,
       favoritos: hay.filter(({ b }) => esFavorito(favoritos, b.vendedorId)).sort(COMPARAR.pronto).slice(0, 8),
       pronto: hay.filter(({ b }) => yaAbrio(b, ahora) && b.cierraEn - ahora < 60 * 60_000).sort(COMPARAR.pronto).slice(0, 8),
     }
@@ -284,15 +285,16 @@ export default function Home() {
               </nav>
             )}
 
+            {destacados && destacados.cerca.length >= 2 && <Destacados titulo="Cerca de ti" clave="cerca" filas={destacados.cerca} ahora={ahora} />}
             {destacados && destacados.ofertas.length >= 3 && (
-              <Destacados titulo={destacados.ofertasCerca ? 'Mejores ofertas cerca de ti' : 'Mejores ofertas de hoy'} clave="ofertas" filas={destacados.ofertas} ahora={ahora} />
+              <Destacados titulo={'Mejores ofertas'} clave="ofertas" filas={destacados.ofertas} ahora={ahora} />
             )}
             {destacados && destacados.favoritos.length > 0 && <Destacados titulo="De tus favoritos" clave="favoritos" filas={destacados.favoritos} ahora={ahora} />}
             {destacados && destacados.pronto.length >= 2 && <Destacados titulo="Termina pronto" clave="pronto" filas={destacados.pronto} ahora={ahora} />}
 
             <section className="space-y-3">
               <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-lg font-extrabold text-ink lg:text-xl">{filtrando ? 'Esto encontramos' : lugar ? 'Cerca de ti' : 'Todo lo de hoy'}</h2>
+                <h2 className="text-lg font-extrabold text-ink lg:text-xl">{filtrando ? 'Esto encontramos' : destacados || !lugar ? 'Todo lo de hoy' : 'Cerca de ti'}</h2>
                 <p className="shrink-0 text-sm text-muted-foreground">{plural(lista.length, 'producto', 'productos')}</p>
               </div>
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { ChevronDown, House, Map, MapPin, Receipt, User } from 'lucide-react'
 import { useLugar } from '../lugar'
@@ -42,9 +42,15 @@ export default function MarcoVecino() {
   const { reservas, entrada, cuenta, sesion } = useStore()
   const [ingresando, setIngresando] = useState(false)
   const puedeEntrar = !cuenta && Object.keys(entrada).length > 0
-  const { lugar, abrirSelector } = useLugar()
+  const { lugar, abrirSelector, ubicarAlAbrir } = useLugar()
   const enPestana = PESTANAS.some((p) => p.to === pathname)
   const porRecoger = reservas.filter((r) => r.estado === 'activa').length
+
+  // En el inicio y en el mapa la cercanía es lo que ordena: ahí se pide la ubicación, no en un pedido ni en las reglas.
+  const enTienda = pathname === '/' || pathname === '/mapa'
+  useEffect(() => {
+    if (enTienda) ubicarAlAbrir()
+  }, [enTienda, ubicarAlAbrir])
 
   return (
     <>
