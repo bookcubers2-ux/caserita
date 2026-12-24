@@ -12,6 +12,7 @@ import { alcanzaParaQr } from '../lib/horarios'
 import { cuandoRecoge } from '../lib/producto'
 import { ErrorApi, prepararQr } from '../services/api'
 import type { CuentaAbierta } from '../services/api'
+import { esDePrueba } from '../lib/negocioDePrueba'
 import { hayQrPara } from '../services/pago'
 import { useStore } from '../store'
 import Foto from './Foto'
@@ -53,7 +54,7 @@ export default function HojaReserva({ bolsa, onCerrar }: { bolsa: BolsaConVended
   const total = bolsa.precioNuevo * cantidad
   const alcanza = alcanzaParaQr(bolsa.cierraEn)
   // Sin QR automático ni un QR fijo para este monto solo queda el efectivo.
-  const hayQr = alcanza && hayQrPara(total, qrAutomatico)
+  const hayQr = alcanza && !esDePrueba(bolsa.vendedor.tipo) && hayQrPara(total, qrAutomatico)
   const metodo: MetodoPago = hayQr ? elegido : 'efectivo'
 
   // Mientras mira el pedido, el QR ya se está creando: al tocar «Reservar» aparece al toque.

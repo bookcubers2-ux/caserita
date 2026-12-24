@@ -11,6 +11,7 @@ import { explicarPedido, puedeCalificar, puedeResponder } from '../lib/explicarP
 import { textoDistancia } from '../lib/geo'
 import { comoLlegar, queLleva } from '../lib/producto'
 import { useTitulo } from '../lib/useTitulo'
+import { esDePrueba } from '../lib/negocioDePrueba'
 import { ETIQUETA_ESTADO, hayQrPara, INTERVALO_PEDIDOS_MS } from '../services/pago'
 import Calificar from '../components/Calificar'
 import { ActivarAvisos } from '../components/Avisos'
@@ -102,7 +103,7 @@ function Pedido({ reserva, recien }: { reserva: ReservaConBolsa; recien: boolean
         Enviarme el código
       </a>
     ),
-    porRecoger && !pagado && !verificando && hayQrPara(reserva.total, qrAutomatico) && (
+    porRecoger && !pagado && !verificando && !esDePrueba(vendedor.tipo) && hayQrPara(reserva.total, qrAutomatico) && (
       <button key="qr" type="button" onClick={() => setPagando(true)} className={ATAJO}>
         <QrCode aria-hidden />
         Pagar con QR

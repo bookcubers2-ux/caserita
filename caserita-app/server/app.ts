@@ -29,6 +29,7 @@ import {
   COMISION_PCT, ERROR_PRECIO, ERROR_PRECIO_NORMAL, MAX_POR_PEDIDO, precioNormalValido, precioValido,
 } from '../src/data/precios.js'
 import { celularDe, enlaceWhatsApp } from '../src/lib/celular.js'
+import { COMIDA_DE_PRUEBA, esDePrueba } from '../src/lib/negocioDePrueba.js'
 import { alcanzaParaQr, ERROR_HORARIO, horaCorta, inicioDelDia, leerHorario, MINUTOS_PARA_PAGAR } from '../src/lib/horarios.js'
 import { cifrar, CLAVE_MINIMA, claveDe, confirmar, correoDe, provisoria } from './claves.js'
 import { configurados, esProveedor, verificar } from './entrar.js'
@@ -195,6 +196,33 @@ const SQL_BOLSAS_LISTA = `
 /** Se vende solo hasta que termina el recojo, si el negocio no lo quitó ni está en pausa. Sigue la hora actual. */
 const EN_VENTA = 'NOT b.quitada AND v.activo AND b.cierra_en >'
 const seVende = (f: FilaBolsa) => !f.quitada && f.v_activo && Number(f.cierra_en) > Date.now()
+
+/** Lo de los negocios de prueba no es una venta: queda fuera de las cuentas. */
+const NO_ES_PRUEBA = "LOWER(TRIM(v.tipo)) <> 'prueba'"
+const SIN_QR_DE_PRUEBA = 'Es un negocio de prueba: elige efectivo, no se cobra nada'
+const ID_DE_PRUEBA = 'b-prueba-'
+
+/**
+ * La comida de los negocios de prueba, siempre a la venta: de 6 a 18 y de 18 a 6, porque quien
+ * revisa la app puede estar en cualquier país. Si ya está puesta, no hace nada.
+ */
+async function ponerComidaDePrueba(): Promise<boolean> {
+  const ahora = Date.now()
+  const seis = inicioDelDia(ahora) + 6 * 3_600_000
+  const medioDia = 12 * 3_600_000
+  const cierraEn = seis + medioDia * (Math.floor((ahora - seis) / medioDia) + 1)
+  const puestas = await q(
+    `INSERT INTO bolsas (id, vendedor_id, titulo, descripcion, categoria, precio_viejo, precio_nuevo, recojo_inicio, recojo_fin, cierra_en,
+                         cantidad, disponibles, imagen, kg_comida, kg_co2, creada_en)
+     SELECT '${ID_DE_PRUEBA}' || v.id || '-' || $1::text || '-' || c.n, v.id, c.titulo, 'Es de prueba: no se cobra ni se entrega.', c.categoria, c.antes, c.hoy,
+            $2::text, $3::text, $4::bigint, 50, 50, c.imagen, 0, 0, $5::bigint
+     FROM vendedores v CROSS JOIN json_to_recordset($6::json) AS c(n int, titulo text, categoria text, imagen text, antes int, hoy int)
+     WHERE v.activo AND NOT (${NO_ES_PRUEBA})
+     ON CONFLICT (id) DO NOTHING RETURNING id`,
+    [cierraEn.toString(36), horaCorta(cierraEn - medioDia), horaCorta(cierraEn), cierraEn, ahora, JSON.stringify(COMIDA_DE_PRUEBA.map((c, n) => ({ n, ...c })))],
+  )
+  return puestas.length > 0
+}
 
 function armarBolsa(f: FilaBolsa) {
   return {
@@ -803,6 +831,7 @@ async function crearReserva(p: Peticion): Promise<Respuesta> {
   const b = await uno<FilaBolsa>(`${SQL_BOLSAS} WHERE b.id = $1`, [bolsaId])
   if (!b) throw new ErrorHttp(404, 'Esta comida ya no está')
   if (!seVende(b)) throw new ErrorHttp(409, 'Esta comida ya no está a la venta')
+  if (metodo === 'qr' && esDePrueba(b.v_tipo)) throw new ErrorHttp(409, SIN_QR_DE_PRUEBA)
   if (metodo === 'qr' && !alcanzaParaQr(Number(b.cierra_en), ahora)) {
     throw new ErrorHttp(409, 'Falta poco para que termine el recojo: elige efectivo y paga al llegar')
   }
@@ -2060,7 +2089,7 @@ async function prepararQr(p: Peticion): Promise<Respuesta> {
   if (!pagosya.activo() || !Number.isInteger(cantidad) || cantidad < 1 || cantidad > MAX_POR_PEDIDO) return no
   const ahora = Date.now()
   const b = await uno<FilaBolsa>(`${SQL_BOLSAS} WHERE b.id = $1`, [String(datos.bolsaId ?? '')])
-  if (!b || !seVende(b) || b.disponibles < cantidad || !alcanzaParaQr(Number(b.cierra_en), ahora)) return no
+  if (!b || !seVende(b) || esDePrueba(b.v_tipo) || b.disponibles < cantidad || !alcanzaParaQr(Number(b.cierra_en), ahora)) return no
   const monto = b.precio_nuevo * cantidad
 
   const [u] = await q<{ listo: boolean; suyos: number }>(
@@ -2143,6 +2172,7 @@ async function crearCobro(p: Peticion, id: string): Promise<Respuesta> {
     }
     if (c && cobroAbierto(c) && c.qr) return ok(verCobro(r, c))
     if (!c || !cobroAbierto(c)) {
+      if (esDePrueba((await bolsaDe(r)).v_tipo)) throw new ErrorHttp(409, SIN_QR_DE_PRUEBA)
       // Reservó en efectivo sin dejar su celular y ahora quiere pagar con QR.
       if (!celularDe(r.c_telefono)) throw new ErrorHttp(400, FALTA_CELULAR)
       // Pasada la hora ya no se abre otro QR: la comida vuelve a la venta.
@@ -2386,7 +2416,7 @@ async function cuentasPendientes(vendedorId: string | null = null) {
             COUNT(*) FILTER (WHERE r.estado = 'cancelada' AND r.cancelada_por = 'casera' AND r.metodo_pago <> 'qr' AND r.actualizada_en > $1::bigint - ${30 * 86_400_000}) AS no_tenia,
             COUNT(*) FILTER (WHERE r.cliente_dijo = 'si' AND r.actualizada_en > $1::bigint - ${30 * 86_400_000}) AS reclamos
      FROM vendedores v JOIN reservas r ON r.vendedor_id = v.id JOIN bolsas b ON b.id = r.bolsa_id
-     WHERE $2::text IS NULL OR v.id = $2::text
+     WHERE ($2::text IS NULL OR v.id = $2::text) AND ${NO_ES_PRUEBA}
      GROUP BY v.id, v.nombre ORDER BY v.nombre`,
     [Date.now(), vendedorId],
   )
@@ -2823,7 +2853,7 @@ async function ventasPara(datos: Record<string, unknown>) {
     `SELECT v.nombre AS negocio, r.estado, r.estado_pago, r.metodo_pago, b.cierra_en <= $3::bigint AS cerro,
             COUNT(*)::int AS pedidos, SUM(r.cantidad)::int AS unidades, SUM(r.total)::int AS total
      FROM reservas r JOIN bolsas b ON b.id = r.bolsa_id JOIN vendedores v ON v.id = r.vendedor_id
-     WHERE r.creada_en >= $1::bigint AND r.creada_en < $2::bigint GROUP BY 1, 2, 3, 4, 5`,
+     WHERE r.creada_en >= $1::bigint AND r.creada_en < $2::bigint AND ${NO_ES_PRUEBA} GROUP BY 1, 2, 3, 4, 5`,
     [p.desde, p.hasta, Date.now()],
   )
   const cobrado = await uno<{ total: number }>(
@@ -3100,7 +3130,10 @@ async function enrutar(p: Peticion): Promise<Respuesta> {
       if (!f) throw new ErrorHttp(404, 'Esta comida ya no está')
       return ok(armarBolsa(f))
     }
-    const filas = await q<FilaBolsa>(`${SQL_BOLSAS_LISTA} WHERE ${EN_VENTA} $1 ORDER BY b.creada_en DESC`, [Date.now()])
+    // La de prueba va al final: primero la comida de verdad.
+    const leer = () => q<FilaBolsa>(`${SQL_BOLSAS_LISTA} WHERE ${EN_VENTA} $1 ORDER BY ${NO_ES_PRUEBA} DESC, b.creada_en DESC`, [Date.now()])
+    let filas = await leer()
+    if (!filas.some((f) => f.id.startsWith(ID_DE_PRUEBA)) && (await ponerComidaDePrueba())) filas = await leer()
     vigilarSiToca()
     return { ...ok(filas.map(armarBolsa)), cache: CACHE_LISTA }
   }

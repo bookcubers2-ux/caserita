@@ -1709,6 +1709,33 @@ console.log('30. con mucha gente y mala señal')
   espera((await api('POST', `/reservas/${pagada30!.id}/calificar`, { estrellas: 5, comentario: 'Rico' }, { 'x-cliente-id': pagada30!.cliente_id })).status === 200, 'si pagó, fue y el negocio se olvidó de marcarlo, igual puede calificar')
 }
 
+console.log('31. el negocio de prueba, para Google y los testers')
+{
+  type Lista31 = { id: string; titulo: string; precioNuevo: number; vendedor: { id: string; tipo: string } }[]
+  const lista31 = async () => (await api('GET', '/bolsas')).cuerpo as Lista31
+  const suyas31 = async (id: string) => (await lista31()).filter((x) => x.vendedor.id === id)
+  espera((await lista31()).every((x) => !x.id.startsWith('b-prueba-')), 'sin un negocio de prueba no aparece nada')
+  const prueba31 = (await crear({ nombre: 'Caserita de prueba', tipo: ' prueba ' })).cuerpo as Casera
+  const puestas31 = await suyas31(prueba31.id)
+  espera(puestas31.length === 4 && puestas31.every((x) => x.titulo.endsWith('(prueba)')), 'con uno, su comida aparece sola y dice que es de prueba')
+  espera((await suyas31(prueba31.id)).length === 4, 'y no se repite')
+  const todas31 = await lista31()
+  espera(todas31.slice(-4).every((x) => x.vendedor.id === prueba31.id), 'va después de la comida de verdad')
+  const pedir31 = (metodoPago: string) => api('POST', '/reservas', { bolsaId: puestas31[0].id, metodoPago, nombre: 'Tester', telefono: '70031031' }, { 'x-cliente-id': 'tester-treinta-y-uno-1' })
+  const qr31 = await pedir31('qr')
+  espera(qr31.status === 409 && error(qr31).includes('negocio de prueba'), 'con QR no se puede: nadie paga por algo que no existe')
+  const hecho31 = await pedir31('efectivo')
+  const id31 = (hecho31.cuerpo as { id: string }).id
+  const luego31 = await api('POST', `/reservas/${id31}/cobro`, undefined, { 'x-cliente-id': 'tester-treinta-y-uno-1' })
+  espera(hecho31.status === 201 && luego31.status === 409 && error(luego31).includes('negocio de prueba'), 'en efectivo sí, y después tampoco se cambia a QR')
+  await consulta(`UPDATE reservas SET estado = 'entregada', estado_pago = 'pagado' WHERE id = $1`, [id31])
+  const cuentas31 = (await api('GET', '/admin/cuentas', undefined, admin)).cuerpo as { negocios?: { nombre: string }[] }
+  espera(!JSON.stringify(cuentas31).includes('Caserita de prueba') && !(await usar29('ver_ventas')).texto.includes('Caserita de prueba'), 'no suma en las cuentas ni en las ventas')
+  pasan(12 * 3600)
+  const otras31 = await suyas31(prueba31.id)
+  espera(otras31.length === 4 && otras31.every((x) => !puestas31.some((y) => y.id === x.id)), 'cuando termina su horario se renueva sola')
+}
+
 globalThis.fetch = fetchSinBuzon
 
 process.env.DATABASE_URL = 'postgres://no-se-usa'
